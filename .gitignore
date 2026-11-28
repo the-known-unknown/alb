@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment / secrets (e.g. Albert API key)
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+
+# Editors
+.idea/
+.vscode/
+
+# Submission artifact
+solution.zip
