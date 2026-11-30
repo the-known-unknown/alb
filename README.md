@@ -76,16 +76,28 @@ curl 'http://localhost:8000/login/' -H 'Content-Type: application/json' --data '
 ```
 
 ### Getting started
-You'll need to run a few `Makefile` commands to get started. Run these commands in single terminal.
-- `make build` - this will build the Docker images required to run the Django and Celery services
-- `make migrate` - this will create the database tables required by Django
-- `make createsuperuser` - this will create a superuser for the Django admin page with username=root and password=root
-- `make createusers` - this will create user1 and user1.
-- `make up` - this will bring the Django service and React app up.
+Everything runs in Docker via `Makefile` commands. The Django service serves both the API and the compiled React client on http://localhost:8000.
 
-Run these commands in separate terminal.
-- `make open-admin` - this will open the Django admin page in your browser.
-- `make open-app` - this will open the React app in your browser.
+#### First-time setup
+Run these once, in order, in a single terminal.
+- `make build` - this will build the Docker images for the Django service (`web`) and the React client build (`app`).
+- `make migrate` - this will create the database tables required by Django.
+- `make createsuperuser` - this will create a superuser for the Django admin page with username=root and password=root.
+- `make createusers` - this will create user1 and user2 (password=password). Only run this once; re-running fails because the users already exist.
+
+#### Running the app
+- `make up` - this will build the React client into `django/dist`, then start the Django service, Postgres, and Redis. Stop with `Ctrl+C` or `docker compose down`.
+
+Run these commands in a separate terminal.
+- `make open-app` - this will open the React app (http://localhost:8000) in your browser.
+- `make open-admin` - this will open the Django admin page (http://localhost:8000/admin) in your browser.
+
+#### Other useful commands
+- `make build-client` - rebuild the React client after changing client code, without restarting the stack. Refresh the browser to see changes.
+- `make migrate` - re-run after changing models in `django/db/models.py`.
+- `make build` - re-run after changing `django/requirements.txt` or `client/package.json`.
+- `make sh` / `make psql` - open a shell in the Django container, or a Postgres shell.
+- `docker compose down -v` - stop everything and wipe the database (then re-run the first-time setup).
 
 ### Deliverables
 - All services must install and run inside Docker.

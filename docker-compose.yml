@@ -1,6 +1,5 @@
-version: '3'
 services:
-  # Django web server
+  # Django web server: serves the API and the compiled React client.
   web:
     image: web:local
     build:
@@ -13,8 +12,12 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      - db
-      - redis
+      db:
+        condition: service_started
+      redis:
+        condition: service_started
+      app:
+        condition: service_completed_successfully
 
   # Postgres
   db:
@@ -33,17 +36,17 @@ services:
       image: redis:7-alpine3.18
       hostname: redis
 
-  # React app
+  # React app build: compiles the client into django/dist, then exits.
   app:
     image: app:local
     build:
       context: ./client
       dockerfile: Dockerfile
+    command: yarn build
     volumes:
       - ./client:/app/
       - /app/node_modules
-    ports:
-      - "3000:3000"
+      - ./django/dist:/app/dist
 
 volumes:
     postgres_data:

@@ -38,11 +38,14 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'casestudy',
+    'db',
+    'api',
+    'frontend',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -130,6 +133,14 @@ USE_TZ = True
 
 STATIC_URL = '/static/'
 
+# Compiled React client, built by Vite (`make build-client`) into this directory.
+# WhiteNoise serves its files (e.g. /assets/*) at the site root; `frontend` serves index.html at `/`.
+# https://whitenoise.readthedocs.io/en/stable/django.html#WHITENOISE_ROOT
+FRONTEND_DIST_DIR = BASE_DIR / 'dist'
+WHITENOISE_ROOT = FRONTEND_DIST_DIR
+# Pick up newly built files without restarting the server during development.
+WHITENOISE_AUTOREFRESH = DEBUG
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/3.2/ref/settings/#default-auto-field
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -140,3 +151,7 @@ CACHES = {
         "LOCATION": "redis://redis:6379",
     }
 }
+
+# Albert stock API (3rd-party integration, billed per call).
+# Sent in the `Albert-Case-Study-API-Key` header. Read via `django.conf.settings.ALB_API_KEY`.
+ALB_API_KEY = '<paste-your-albert-api-key-here>'

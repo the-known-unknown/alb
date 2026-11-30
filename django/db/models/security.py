@@ -1,15 +1,9 @@
 """
-Django models for the casestudy service.
+Security model: a single stock market security (stock or ETF).
 
 We have added the initial Security model for you with common fields for a
 stock market security. Add any additional fields you need to this model to
 complete the case study.
-
-Once you have added a new field to the Security model or created any new
-models you can run 'make migrations' to create the new Django migration files
-and apply them to the database.
-
-https://docs.djangoproject.com/en/4.2/topics/db/models/
 """
 
 from django.db import models

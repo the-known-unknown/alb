@@ -2,8 +2,11 @@
 .PHONY: help dev
 
 
-up: ## Run all the services, web (Django), Celery, RabbitMQ, Postgres, Redis
+up: ## Build the React client into django/dist, then run web (Django, serving API + client), Postgres, Redis
 	docker compose up
+
+build-client: ## Build the React client into django/dist (served by Django at /)
+	docker compose run --rm --no-deps app yarn build
 
 sh: ## Open a shell with all dependencies
 	docker compose run web sh
@@ -47,8 +50,8 @@ migrate: ## Create and apply database migrations
 open-admin: ## Open the Django admin page
 	open http://localhost:8000/admin
 
-open-app: ## Open the React app
-	open http://localhost:3000
+open-app: ## Open the React app (served by Django)
+	open http://localhost:8000
 
 submit: ## Dump the Postgres database and package your project into a solution.zip file you can submit
 	zip -r solution.zip .

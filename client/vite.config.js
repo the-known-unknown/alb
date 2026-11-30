@@ -6,5 +6,11 @@ export default defineConfig({
       port: 3000,
       host: true,
   },
+  build: {
+      // Output goes to ./dist, which docker-compose mounts from django/dist so the
+      // Django backend can serve it (see django/frontend and WHITENOISE_ROOT).
+      outDir: 'dist',
+      emptyOutDir: true,
+  },
   plugins: [react()],
 });
