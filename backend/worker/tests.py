@@ -6,7 +6,9 @@ from unittest import TestCase, mock
 from django.contrib.auth.models import User
 from django.test import TestCase as DBTestCase
 
+from db import price_cache
 from db.models import Security, WatchlistItem
+from db.tests_support import FakeRedisMixin
 from utils.alb_client import (
     AlbertApiError,
     AlbertAuthError,
@@ -433,6 +435,51 @@ class RecordClosesTests(DBTestCase):
         for _ in range(2):
             prices.update_prices(EXCHANGE, ['AAPL'], fake_client(prices={'AAPL': Decimal('352.60')}))
         self.assertEqual(self.get(self.aapl).price_change, Decimal('1.36'))  # the day's move, not 0
+
+
+class WorkerCacheWriteTests(FakeRedisMixin, DBTestCase):
+    """Every price write to Postgres is mirrored to the Redis price cache."""
+
+    def cached(self, ticker):
+        return price_cache.client().get(price_cache.key('test', ticker))
+
+    def test_update_prices_writes_fetched_securities_in_one_round_trip(self):
+        Security.objects.create(exchange='test', ticker='AAPL', name='Apple', last_price=Decimal('1'))
+        Security.objects.create(exchange='test', ticker='MAR', name='Marriott', last_price=Decimal('7'))
+        with mock.patch.object(prices.time, 'sleep'):
+            prices.update_prices(EXCHANGE, ['AAPL', 'MAR'],
+                                 fake_client(prices={'AAPL': Decimal('2.5'), 'MAR': Decimal('7')}))
+        self.assertEqual(self.redis.calls, ['pipeline'])  # one write for both
+        self.assertEqual(self.cached('AAPL')['last_price'], '2.5000')
+        self.assertEqual(self.cached('MAR')['last_price'], '7.0000')  # unchanged, still refreshed
+
+    def test_refresh_prices_updates_the_cache(self):
+        aapl = Security.objects.create(exchange='test', ticker='AAPL', name='Apple', last_price=Decimal('1'))
+        WatchlistItem.objects.create(user=User.objects.create_user('judy', email='judy@example.com'),
+                                     security=aapl)
+        with self.assertLogs('worker', level='INFO'):
+            refresh_prices(EXCHANGE, client=fake_client(prices={'AAPL': Decimal('4.5')}))
+        self.assertEqual(self.cached('AAPL')['last_price'], '4.5000')
+
+    def test_sync_writes_new_and_delisted_securities(self):
+        Security.objects.create(exchange='test', ticker='WBD', name='Warner')
+        with self.assertLogs('worker', level='INFO'):
+            sync_tickers(EXCHANGE, client=fake_client({'AAPL': 'Apple'}, {'AAPL': Decimal('3')}))
+        self.assertEqual((self.cached('AAPL')['name'], self.cached('AAPL')['last_price']), ('Apple', '3.0000'))
+        self.assertFalse(self.cached('WBD')['is_active'])
+
+    def test_record_closes_updates_previous_close_in_the_cache(self):
+        Security.objects.create(exchange='test', ticker='AAPL', name='Apple', last_price=Decimal('5'))
+        with self.assertLogs('worker', level='INFO'):
+            prices.record_closes(EXCHANGE)
+        self.assertEqual(self.cached('AAPL')['previous_close'], '5.0000')
+
+    def test_redis_down_does_not_stop_the_database_write(self):
+        Security.objects.create(exchange='test', ticker='AAPL', name='Apple', last_price=Decimal('1'))
+        self.redis.fail = True
+        with self.assertLogs('db.price_cache', level='WARNING'):
+            prices.update_prices(EXCHANGE, ['AAPL'], fake_client(prices={'AAPL': Decimal('2')}))
+        self.assertEqual(Security.objects.get(ticker='AAPL').last_price, Decimal('2'))
 
 
 class OpenMarketTests(DBTestCase):

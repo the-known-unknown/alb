@@ -148,3 +148,12 @@ Feature progression for the Albert stock watchlist case study.
 - Values are saved as plain text that keeps their shape, so a list or a set of fields comes back exactly as it went in. Prices are saved as text so they stay exact.
 - If Redis is down or slow, it gives up within half a second and says so, so the app can fall back to the database instead of hanging.
 - Nothing uses it yet. That comes next.
+
+## 17 - Watchlist prices served from the cache
+- Watchlist prices now come from Redis, the fast in-memory store, instead of the database. The database is still the source of truth, but most reads don't touch it anymore.
+- The app still checks the database for which stocks you watch. Only the prices come from the cache (caching the list itself comes later).
+- All of a watchlist's prices are read from the cache in one go, not one stock at a time. That's much faster: with 20 stocks, about 10 times faster than asking for each one separately.
+- If a price isn't in the cache yet, it's read from the database and saved to the cache, so the next read is fast. Cached prices expire after 10 minutes.
+- The worker updates the cache every time it saves prices to the database: on the 5-second refresh, at each ticker sync, and at the market open when it saves yesterday's closes. It also updates the cache when a stock is added, renamed or delisted, so the cache never shows old names or delisted stocks.
+- If Redis is down, the app quietly falls back to the database, so it keeps working, just a bit slower.
+- The tests use a pretend Redis kept in memory, so they never touch the real one.

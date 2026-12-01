@@ -7,7 +7,8 @@ Billed API calls per run: one `/tickers/` call, plus one `/prices/` call per 500
 tickers (plus retries, see `worker.prices`). Only rows that actually change are written, so
 `updated_at` moves only for real changes. The ticker changes are written in one transaction,
 committed before prices are fetched. If the price fetch fails, the error is logged and the
-ticker changes are kept; the next sync or price refresh fills prices in.
+ticker changes are kept; the next sync or price refresh fills prices in. After the commit, if
+anything changed, the exchange's Redis price cache entries are rewritten.
 """
 import logging
 
@@ -15,6 +16,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from db import price_cache
 from db.models import Security
 from utils.alb_client import AlbertApiError, AlbertClient, AlbertResponseError
 from worker.prices import update_prices
@@ -57,6 +59,11 @@ def sync_tickers(exchange, client=None):
         if delisted:
             Security.objects.filter(exchange=exchange.code, ticker__in=delisted, is_active=True) \
                 .update(is_active=False, updated_at=now)
+
+    if new or changed or delisted:
+        # Names and listed status changed in Postgres; the cache must not keep serving the old
+        # ones (delisted rows aren't re-fetched by the price step below).
+        price_cache.write_exchange(exchange.code)
 
     logger.info('[%s] sync_tickers: %d listed, %d new, %d updated, %d delisted',
                 exchange.code, len(listed), len(new), len(changed), len(delisted))

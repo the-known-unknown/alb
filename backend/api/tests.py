@@ -7,7 +7,9 @@ from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
 from api.views import securities
+from db import price_cache
 from db.models import Security, WatchlistItem
+from db.tests_support import FakeRedisMixin
 
 COOKIE = settings.JWT_COOKIE_NAME
 
@@ -238,3 +240,44 @@ class WatchlistTests(StocksApiTestCase):
         self.assertEqual(self.client.get('/watchlist/').status_code, 401)
         self.assertEqual(self.client.post('/watchlist/', {'security_id': self.aapl.pk}, format='json').status_code, 401)
         self.assertEqual(self.client.delete(f'/watchlist/{self.aapl.pk}/').status_code, 401)
+
+
+class WatchlistCacheTests(FakeRedisMixin, StocksApiTestCase):
+    """GET /watchlist/ reads prices from the Redis price cache, falling back to Postgres."""
+
+    def prices(self):
+        return {i['security']['ticker']: i['security']['last_price'] for i in self.client.get('/watchlist/').data}
+
+    def test_hit_serves_the_cached_price(self):
+        self.watch(self.aapl)
+        price_cache.write([self.aapl])
+        Security.objects.filter(pk=self.aapl.pk).update(last_price=Decimal('999'))  # DB differs
+        self.assertEqual(self.prices(), {'AAPL': '352.16'})  # cache wins
+
+    def test_miss_reads_the_database_and_fills_the_cache(self):
+        self.watch(self.aapl)
+        self.watch(self.snap)
+        self.assertEqual(self.prices(), {'AAPL': '352.16', 'SNAP': '0.46'})
+        self.assertEqual(set(self.redis.data), {'alb:security:casestudy:AAPL', 'alb:security:casestudy:SNAP'})
+
+    def test_warm_poll_reads_prices_in_one_round_trip_and_one_watchlist_query(self):
+        self.watch(self.aapl)
+        self.watch(self.snap)
+        self.client.get('/watchlist/')  # warm the cache
+        self.redis.calls.clear()
+        with self.assertNumQueries(1):  # the watchlist rows; no price query
+            self.client.get('/watchlist/')
+        self.assertEqual(self.redis.calls, ['mget'])
+
+    def test_delisted_in_cache_is_hidden(self):
+        self.watch(self.aapl)
+        Security.objects.filter(pk=self.aapl.pk).update(is_active=False)
+        self.aapl.refresh_from_db()
+        price_cache.write([self.aapl])
+        self.assertEqual(self.prices(), {})
+
+    def test_redis_down_still_serves_from_the_database(self):
+        self.watch(self.aapl)
+        self.redis.fail = True
+        with self.assertLogs('db.price_cache', level='WARNING'):
+            self.assertEqual(self.prices(), {'AAPL': '352.16'})

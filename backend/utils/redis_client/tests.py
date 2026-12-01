@@ -13,15 +13,48 @@ class FakeRedis:
         self.data = {}
         self.expiry = {}
         self.fail = fail
+        self.calls = []
 
-    def get(self, key):
+    def _call(self, name):
+        self.calls.append(name)
         if self.fail:
             raise redis.ConnectionError('Connection refused')
+
+    def get(self, key):
+        self._call('get')
         return self.data.get(key)
 
     def set(self, key, value, ex=None):
-        if self.fail:
-            raise redis.TimeoutError('Timeout reading from socket')
+        self._call('set')
+        self._store(key, value, ex)
+
+    def mget(self, keys):
+        self._call('mget')
+        return [self.data.get(k) for k in keys]
+
+    def mset(self, mapping):
+        self._call('mset')
+        for key, value in mapping.items():
+            self._store(key, value, None)
+
+    def pipeline(self, transaction=True):
+        fake = self
+
+        class Pipeline:
+            def __init__(self):
+                self.ops = []
+
+            def set(self, key, value, ex=None):
+                self.ops.append((key, value, ex))
+
+            def execute(self):
+                fake._call('pipeline')
+                for op in self.ops:
+                    fake._store(*op)
+
+        return Pipeline()
+
+    def _store(self, key, value, ex):
         self.data[key] = value.encode() if isinstance(value, str) else value
         self.expiry[key] = ex
 
@@ -75,6 +108,38 @@ class RedisClientTests(TestCase):
         self.fake.data['alb:k'] = b'not json'
         with self.assertRaises(RedisClientError):
             self.client.get('k')
+
+    def test_get_many_is_one_round_trip_and_skips_missing_keys(self):
+        self.client.set_many({'a': {'x': 1}, 'b': [2]})
+        self.fake.calls.clear()
+        self.assertEqual(self.client.get_many(['a', 'missing', 'b', 'a']), {'a': {'x': 1}, 'b': [2]})
+        self.assertEqual(self.fake.calls, ['mget'])
+
+    def test_get_many_of_nothing_makes_no_call(self):
+        self.assertEqual(self.client.get_many([]), {})
+        self.assertEqual(self.fake.calls, [])
+
+    def test_set_many_without_ttl_is_one_mset(self):
+        self.client.set_many({'a': 1, 'b': 2})
+        self.assertEqual(self.fake.calls, ['mset'])
+        self.assertEqual(self.fake.expiry, {'alb:a': None, 'alb:b': None})
+
+    def test_set_many_with_ttl_is_one_pipeline(self):
+        self.client.set_many({'a': 1, 'b': 2}, ttl=600)
+        self.assertEqual(self.fake.calls, ['pipeline'])
+        self.assertEqual(self.fake.expiry, {'alb:a': 600, 'alb:b': 600})
+        self.assertEqual(self.client.get_many(['a', 'b']), {'a': 1, 'b': 2})
+
+    def test_set_many_of_nothing_makes_no_call(self):
+        self.client.set_many({}, ttl=600)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_bulk_failures_raise_redis_client_error(self):
+        client = RedisClient('redis://unused', connection=FakeRedis(fail=True))
+        for call in (lambda: client.get_many(['k']), lambda: client.set_many({'k': 1}),
+                     lambda: client.set_many({'k': 1}, ttl=5)):
+            with self.assertRaises(RedisClientError):
+                call()
 
     def test_real_connection_gets_short_timeouts(self):
         client = RedisClient('redis://redis:6379/0', timeout=0.25)  # no connection is made yet

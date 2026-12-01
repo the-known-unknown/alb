@@ -10,8 +10,12 @@ Fetch prices from the Albert API and save the ones that changed. Shared by the w
   already made.
 - Only rows whose price changed are written, with `updated_at` set (bulk writes skip auto_now).
   A null price from the API is saved as null ("no price").
+- After each Postgres write, the fetched securities are written to the Redis price cache
+  (`db.price_cache`) in one round trip, so the cache matches the database. All fetched rows
+  are written, not just changed ones, so entries the API reads stay fresh (they expire).
 
-Also `record_closes`: at the exchange's open, keep last_price as `previous_close`.
+Also `record_closes`: at the exchange's open, keep last_price as `previous_close` (and
+rewrite the exchange's cache entries).
 """
 import logging
 import time
@@ -20,6 +24,7 @@ from decimal import Decimal
 from django.db.models import F
 from django.utils import timezone
 
+from db import price_cache
 from db.models import Security
 from utils.alb_client import AlbertUnavailableError
 
@@ -61,7 +66,7 @@ def _get_prices_with_retry(exchange, client, tickers):
 
 def _save_changed(exchange, prices):
     now = timezone.now()
-    rows = Security.objects.filter(exchange=exchange.code, ticker__in=prices).only('id', 'ticker', 'last_price')
+    rows = list(Security.objects.filter(exchange=exchange.code, ticker__in=prices))
     updates = []
     for row in rows:
         price = prices[row.ticker]
@@ -72,6 +77,7 @@ def _save_changed(exchange, prices):
             row.updated_at = now
             updates.append(row)
     Security.objects.bulk_update(updates, ['last_price', 'updated_at'])
+    price_cache.write(rows)
     return len(updates)
 
 
@@ -86,5 +92,6 @@ def record_closes(exchange):
         .exclude(previous_close=F('last_price')) \
         .exclude(previous_close__isnull=True, last_price__isnull=True) \
         .update(previous_close=F('last_price'), updated_at=timezone.now())
+    price_cache.write_exchange(exchange.code)
     logger.info('[%s] previous close recorded for %d securities', exchange.code, count)
     return count

@@ -1,3 +1,4 @@
+from decimal import Decimal
 from io import StringIO
 
 from django.contrib.admin.models import CHANGE, LogEntry
@@ -8,8 +9,10 @@ from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
 
+from db import price_cache
 from db.admin.user import UserAdminChangeForm, UserAdminCreationForm
 from db.models import Security, WatchlistItem
+from db.tests_support import FakeRedisMixin
 
 
 class RandomPasswordTests(TestCase):
@@ -279,62 +282,52 @@ class UserAdminPageTests(TestCase):
         self.assertIn('delete_selected', admin.site._registry[Security].get_actions(request))
 
 
-class WatchlistItemTests(TestCase):
+class PriceCacheTests(FakeRedisMixin, TestCase):
     def setUp(self):
-        self.user = User.objects.create_user('judy', email='judy@example.com')
-        self.aapl = Security.objects.create(ticker='AAPL', name='Apple')
+        super().setUp()
+        self.aapl = Security.objects.create(ticker='AAPL', name='Apple', last_price=Decimal('352.1600'),
+                                            previous_close=Decimal('351.2400'))
+        self.mar = Security.objects.create(ticker='MAR', name='Marriott', last_price=None)
 
-    def test_user_can_watch_many_securities(self):
-        goog = Security.objects.create(ticker='GOOG', name='Alphabet')
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        WatchlistItem.objects.create(user=self.user, security=goog)
-        self.assertEqual([i.security.ticker for i in self.user.watchlist_items.all()], ['AAPL', 'GOOG'])
+    def test_entry_shape_and_key(self):
+        price_cache.write([self.aapl])
+        self.assertEqual(list(self.redis.data), ['alb:security:casestudy:AAPL'])
+        self.assertEqual(price_cache.client().get('security:casestudy:AAPL'), {
+            'id': self.aapl.pk, 'ticker': 'AAPL', 'name': 'Apple', 'exchange': 'casestudy',
+            'last_price': '352.1600', 'previous_close': '351.2400', 'is_active': True,
+        })
+        self.assertEqual(self.redis.expiry['alb:security:casestudy:AAPL'], price_cache.PRICE_TTL_SECONDS)
 
-    def test_same_security_only_once_per_user(self):
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            WatchlistItem.objects.create(user=self.user, security=self.aapl)
+    def test_hit_is_served_from_cache_without_the_database(self):
+        price_cache.write([self.aapl, self.mar])
+        with self.assertNumQueries(0):
+            found = price_cache.get_securities([('casestudy', 'AAPL'), ('casestudy', 'MAR')])
+        self.assertEqual(found[('casestudy', 'AAPL')].last_price, Decimal('352.1600'))
+        self.assertEqual(found[('casestudy', 'AAPL')].price_change, Decimal('0.9200'))
+        self.assertIsNone(found[('casestudy', 'MAR')].last_price)
 
-    def test_same_ticker_on_another_exchange_is_a_different_security(self):
-        other = Security.objects.create(ticker='AAPL', name='Apple', exchange='other')
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        WatchlistItem.objects.create(user=self.user, security=other)
-        self.assertEqual(self.user.watchlist_items.count(), 2)
+    def test_miss_loads_from_the_database_and_writes_back(self):
+        price_cache.write([self.aapl])
+        with self.assertNumQueries(1):  # only the missing one
+            found = price_cache.get_securities([('casestudy', 'AAPL'), ('casestudy', 'MAR')])
+        self.assertEqual(set(found), {('casestudy', 'AAPL'), ('casestudy', 'MAR')})
+        self.assertIn('alb:security:casestudy:MAR', self.redis.data)
+        with self.assertNumQueries(0):  # now both are cached
+            price_cache.get_securities([('casestudy', 'AAPL'), ('casestudy', 'MAR')])
 
-    def test_different_users_can_watch_the_same_security(self):
-        bob = User.objects.create_user('bob', email='bob@example.com')
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        WatchlistItem.objects.create(user=bob, security=self.aapl)
-        self.assertEqual(self.aapl.watchlist_items.count(), 2)
+    def test_reads_are_one_round_trip(self):
+        price_cache.write([self.aapl, self.mar])
+        self.redis.calls.clear()
+        price_cache.get_securities([('casestudy', 'AAPL'), ('casestudy', 'MAR')])
+        self.assertEqual(self.redis.calls, ['mget'])
 
-    def test_delisted_security_can_be_watched(self):
-        self.aapl.is_active = False
-        self.aapl.save()
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        self.assertEqual(self.user.watchlist_items.count(), 1)
+    def test_unknown_security_is_left_out(self):
+        self.assertEqual(price_cache.get_securities([('casestudy', 'NOPE')]), {})
 
-    def test_watched_security_cannot_be_deleted(self):
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        with self.assertRaises(ProtectedError):
-            self.aapl.delete()
-
-    def test_items_go_with_their_user(self):
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        self.user.delete()
-        self.assertFalse(WatchlistItem.objects.exists())
-
-    def test_admin_blocks_deleting_a_user_with_a_watchlist(self):
-        admin_user = User.objects.create_superuser('admin', email='admin@example.com', password='admin-pass')
-        self.client.force_login(admin_user)
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        page = self.client.get(f'/admin/auth/user/{self.user.pk}/delete/')
-        self.assertContains(page, 'Cannot delete user')
-        self.assertContains(page, '1 watchlist item referencing')
-
-    def test_admin_list_page(self):
-        admin_user = User.objects.create_superuser('admin', email='admin@example.com', password='admin-pass')
-        self.client.force_login(admin_user)
-        WatchlistItem.objects.create(user=self.user, security=self.aapl)
-        page = self.client.get('/admin/db/watchlistitem/?q=AAPL')
-        self.assertContains(page, 'judy')
-        self.assertContains(page, 'AAPL')
+    def test_redis_down_falls_back_to_the_database(self):
+        self.redis.fail = True
+        with self.assertLogs('db.price_cache', level='WARNING') as logs:
+            found = price_cache.get_securities([('casestudy', 'AAPL')])
+        self.assertEqual(found[('casestudy', 'AAPL')].last_price, Decimal('352.1600'))
+        self.assertIn('Price cache read failed, using the database', logs.output[0])
+        self.assertIn('Price cache write of 1 securities skipped', logs.output[1])

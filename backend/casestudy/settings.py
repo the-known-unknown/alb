@@ -159,6 +159,14 @@ CACHES = {
     }
 }
 
+# Redis for the price cache (db/price_cache.py, via utils/redis_client). Every key gets the
+# prefix, so this app's keys stay apart from anything else in the same Redis.
+REDIS_URL = 'redis://redis:6379/0'
+REDIS_KEY_PREFIX = 'alb:'
+
+# Runs tests with the price cache on an in-memory fake, never the real Redis.
+TEST_RUNNER = 'casestudy.test_runner.TestRunner'
+
 # Django REST Framework: every API view requires a valid JWT cookie unless it opts out.
 # https://www.django-rest-framework.org/api-guide/settings/
 REST_FRAMEWORK = {
