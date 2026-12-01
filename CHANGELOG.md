@@ -102,3 +102,9 @@ Feature progression for the Albert stock watchlist case study.
 - If getting prices fails, the error is logged and the new list of stocks is still kept. The next sync tries again.
 - Saving prices is one shared piece of code, so the every-5-seconds price refresh will use the same thing.
 - If a price request fails in a way that might be temporary (timeout, Albert down), it tries again up to 2 more times, 1 second apart. Each try costs a call. Errors that won't fix themselves, like a bad key, aren't retried.
+
+## 11 - Price change tracked
+- Each stock now remembers how much its price moved last time, up or down (for example -1.25), so the app can show it next to the price.
+- It's saved whenever a new price is saved. If the price hasn't moved, the last move is kept until the price changes again.
+- If there's no earlier price to compare with (a brand-new stock, or one that had no price), the change is left empty instead of guessing.
+- The admin's stock list shows the change next to the price.

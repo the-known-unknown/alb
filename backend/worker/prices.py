@@ -10,6 +10,7 @@ Fetch prices from the Albert API and save the ones that changed. Shared by the w
   already made.
 - Only rows whose price changed are written, with `updated_at` set (bulk writes skip auto_now).
   A null price from the API is saved as null ("no price").
+- Each written price also records `price_change` (new minus old), or null when either is null.
 """
 import logging
 import time
@@ -58,15 +59,17 @@ def _get_prices_with_retry(exchange, client, tickers):
 
 def _save_changed(exchange, prices):
     now = timezone.now()
-    rows = Security.objects.filter(exchange=exchange.code, ticker__in=prices).only('id', 'ticker', 'last_price')
+    rows = Security.objects.filter(exchange=exchange.code, ticker__in=prices) \
+        .only('id', 'ticker', 'last_price', 'price_change')
     updates = []
     for row in rows:
         price = prices[row.ticker]
         if price is not None:
             price = price.quantize(PRICE_PLACES)
         if price != row.last_price:
+            row.price_change = None if price is None or row.last_price is None else price - row.last_price
             row.last_price = price
             row.updated_at = now
             updates.append(row)
-    Security.objects.bulk_update(updates, ['last_price', 'updated_at'])
+    Security.objects.bulk_update(updates, ['last_price', 'price_change', 'updated_at'])
     return len(updates)

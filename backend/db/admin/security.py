@@ -17,10 +17,11 @@ class SecurityAdmin(admin.ModelAdmin):
         'name',
         'exchange',
         'last_price',
+        'price_change',
         'is_active',
         'updated_at',
     ]
     list_filter = ['is_active', 'exchange']
     search_fields = ['ticker', 'name']
     # The worker owns these; editing them by hand would be overwritten on the next refresh.
-    readonly_fields = ['last_price', 'created_at', 'updated_at']
+    readonly_fields = ['last_price', 'price_change', 'created_at', 'updated_at']

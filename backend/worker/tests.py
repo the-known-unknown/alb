@@ -286,6 +286,29 @@ class UpdatePricesTests(DBTestCase):
         self.assertEqual(self.price(self.goog), Decimal('200.5'))
         self.assertIsNone(self.price(self.atvi))
 
+    def test_records_price_change(self, sleep):
+        Security.objects.filter(pk=self.aapl.pk).update(price_change=Decimal('5'))
+        Security.objects.create(exchange='test', ticker='NEW', name='New')  # no price yet
+        client = fake_client(prices={'AAPL': Decimal('352.16'),     # unchanged
+                                     'GOOG': Decimal('192.37'),     # down
+                                     'ATVI': None,                  # price gone
+                                     'NEW': Decimal('10')})         # first price
+        prices.update_prices(EXCHANGE, ['AAPL', 'GOOG', 'ATVI', 'NEW'], client)
+
+        change = {s.ticker: s.price_change for s in Security.objects.filter(exchange='test')}
+        self.assertEqual(change, {
+            'AAPL': Decimal('5'),           # not rewritten: keeps the last move
+            'GOOG': Decimal('-1.2500'),
+            'ATVI': None,
+            'NEW': None,
+        })
+
+    def test_price_change_is_null_after_a_gap(self, sleep):
+        prices.update_prices(EXCHANGE, ['ATVI'], fake_client(prices={'ATVI': None}))
+        prices.update_prices(EXCHANGE, ['ATVI'], fake_client(prices={'ATVI': Decimal('82')}))
+        atvi = Security.objects.get(pk=self.atvi.pk)
+        self.assertEqual((atvi.last_price, atvi.price_change), (Decimal('82'), None))
+
     def test_rounds_to_four_places_before_comparing(self, sleep):
         client = fake_client(prices={'AAPL': Decimal('352.160049')})
         self.assertEqual(prices.update_prices(EXCHANGE, ['AAPL'], client), (1, 0))
