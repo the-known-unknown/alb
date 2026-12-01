@@ -5,6 +5,9 @@
 up: ## Build the React client into django/dist, then run web (Django, serving API + client), Postgres, Redis
 	docker compose up
 
+down: ## Stop and remove all containers (the database volume is kept)
+	docker compose down --remove-orphans
+
 build-client: ## Build the React client into django/dist (served by Django at /)
 	docker compose run --rm --no-deps app yarn build
 
@@ -23,24 +26,12 @@ build: ## Build the docker image used by the 'web' and 'celery' services in the 
 build-no-cache: ## Build the docker image, without the the docker build cache, used by the 'web' and 'celery' services in the docker-compose.yml
 	docker compose build web --no-cache
 
-createsuperuser: ## Create the root Django superuser with username=root password=root
-	docker compose \
-	    run \
-	    -e DJANGO_SUPERUSER_PASSWORD=root \
-	    -e DJANGO_SUPERUSER_USERNAME=root \
-	    -e DJANGO_SUPERUSER_EMAIL=root@casestudy.com \
-	    web \
-	    python manage.py createsuperuser --noinput
+createsuperuser: ## Create (or restore and reset) the root Django superuser with username=root password=root
+	docker compose run --rm web python manage.py ensure_superuser --username root --email root@casestudy.com --password root
 
-createusers: ## Create 2 standard users username=user1 and username=user2
-	docker compose \
-		run \
-		web \
-		python manage.py shell --command "from django.contrib.auth.models import User; User.objects.create_superuser(username='user1', email='user1@casestudy.com', password='password')"
-	docker compose \
-		run \
-		web \
-		python manage.py shell --command "from django.contrib.auth.models import User; User.objects.create_superuser(username='user2', email='user2@casestudy.com', password='password')"
+createusers: ## Create 2 standard users, user1 and user2, with random passwords (printed once)
+	docker compose run --rm web python manage.py create_user user1 --email user1@casestudy.com --first-name User --last-name One
+	docker compose run --rm web python manage.py create_user user2 --email user2@casestudy.com --first-name User --last-name Two
 
 
 migrate: ## Create and apply database migrations

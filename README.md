@@ -83,10 +83,10 @@ Run these once, in order, in a single terminal.
 - `make build` - this will build the Docker images for the Django service (`web`) and the React client build (`app`).
 - `make migrate` - this will create the database tables required by Django.
 - `make createsuperuser` - this will create a superuser for the Django admin page with username=root and password=root.
-- `make createusers` - this will create user1 and user2 (password=password). Only run this once; re-running fails because the users already exist.
+- `make createusers` - this will create user1 and user2 with random passwords, printed once in the terminal. Save them; only the hashes are stored. Only run this once; re-running fails because the users already exist. You can also add users in the Django admin, which shows a random password once after saving.
 
 #### Running the app
-- `make up` - this will build the React client into `django/dist`, then start the Django service, Postgres, and Redis. Stop with `Ctrl+C` or `docker compose down`.
+- `make up` - this will build the React client into `django/dist`, then start the Django service, Postgres, and Redis. Stop with `Ctrl+C` or `make down`.
 
 Run these commands in a separate terminal.
 - `make open-app` - this will open the React app (http://localhost:8000) in your browser.

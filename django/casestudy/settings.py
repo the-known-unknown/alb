@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/3.2/ref/settings/
 """
 import os
+from datetime import timedelta
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -151,6 +152,26 @@ CACHES = {
         "LOCATION": "redis://redis:6379",
     }
 }
+
+# Django REST Framework: every API view requires a valid JWT cookie unless it opts out.
+# https://www.django-rest-framework.org/api-guide/settings/
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'api.auth.authentication.JWTCookieAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+}
+
+# JWT auth (see api/auth/). The token lives in an httpOnly cookie; the client never reads it.
+JWT_SIGNING_KEY = SECRET_KEY
+JWT_ALGORITHM = 'HS256'
+JWT_ACCESS_TOKEN_LIFETIME = timedelta(hours=1)
+JWT_COOKIE_NAME = 'access_token'
+# Requires HTTPS; off for local http://localhost development.
+JWT_COOKIE_SECURE = not DEBUG
+JWT_COOKIE_SAMESITE = 'Lax'
 
 # Albert stock API (3rd-party integration, billed per call).
 # Sent in the `Albert-Case-Study-API-Key` header. Read via `django.conf.settings.ALB_API_KEY`.

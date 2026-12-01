@@ -1,15 +1,39 @@
 import './App.css';
 import { LoginForm } from './LoginForm';
 import { UserContext } from './UserContext';
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { User } from "./User.jsx";
+import { auth } from './api';
 
 
 function App() {
   const [user, setUser] = useState(null);
-  const login = useCallback((u) => setUser(u), []);
-  const logout = useCallback(() => setUser(null), []);
+  // True until we've asked the server whether the auth cookie identifies a user.
+  const [loading, setLoading] = useState(true);
+
+  // Restore the session on page load. A 401 just means "not logged in".
+  useEffect(() => {
+    auth.me()
+      .then(setUser)
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const login = useCallback(async (username, password) => {
+    setUser(await auth.login(username, password));
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await auth.logout();
+    } finally {
+      setUser(null);
+    }
+  }, []);
+
   const value = useMemo(() => ({ user, login, logout }), [user, login, logout]);
+
+  if (loading) return null;
 
   return (
     <UserContext.Provider value={value}>

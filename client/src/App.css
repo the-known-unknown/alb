@@ -54,6 +54,14 @@ header {
 .login-form button:hover {
   background: #0044CC;
 }
+.login-form button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.login-form .error {
+  color: #C62828;
+  font-size: 14px;
+}
 
 .user {
   display: flex;

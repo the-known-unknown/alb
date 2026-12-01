@@ -1,0 +1,19 @@
+{% extends "admin/submit_line.html" %}
+{% load admin_urls %}
+{% comment %}
+  User change page only: adds a Deactivate / Activate button next to Save and Delete.
+  It submits the change form to the toggle view (via formaction), which flips is_active.
+  Hidden on your own account, matching the server-side check in UserAdmin.toggle_active_view.
+{% endcomment %}
+{% block submit-row %}
+{{ block.super }}
+{% if original and change and has_change_permission and original.pk != request.user.pk %}
+  {% url opts|admin_urlname:'toggle_active' original.pk|admin_urlquote as toggle_url %}
+  <input type="submit"
+         formaction="{{ toggle_url }}"
+         formnovalidate
+         class="toggle-active-button"
+         value="{% if original.is_active %}Deactivate{% else %}Activate{% endif %}"
+         onclick="return confirm('{% if original.is_active %}Deactivate{% else %}Activate{% endif %} {{ original.username|escapejs }}?');">
+{% endif %}
+{% endblock %}

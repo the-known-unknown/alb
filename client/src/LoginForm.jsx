@@ -1,30 +1,29 @@
-import { useCallback, useContext, useState } from 'react';
+import { useContext, useState } from 'react';
 import { UserContext } from './UserContext';
 
 export function LoginForm() {
-  // Get login function from user context.
   const { user, login } = useContext(UserContext);
 
   // Form control.
   const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  // Make call to backend server to login. Save user object to user context.
-  const handleLogin = useCallback((event) => {
+  // Send credentials to the backend. On success the server sets an httpOnly auth cookie
+  // and returns the user, which `login` saves to the user context.
+  const handleLogin = async (event) => {
     event.preventDefault();
-    fetch('/login/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username }),
-    })
-    .then((response) => response.json())
-    .then((data) => {
-      login(data);
-      console.info('Logged in successfully');
-    })
-    .catch((error) => {
-      console.error('Unable to login', error);
-    });
-  }, [username]);
+    setError(null);
+    setSubmitting(true);
+    try {
+      await login(username, password);
+    } catch (err) {
+      setError(err.status === 401 ? 'Invalid username or password.' : 'Unable to log in. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   if (user) return null;
 
@@ -36,11 +35,27 @@ export function LoginForm() {
           <input
             type="text"
             id="username"
-            placeholder="Enter your username"
+            name="username"
+            placeholder="Username or email"
+            autoComplete="username"
+            required
             value={ username }
             onChange={ (event) => setUsername(event.target.value) }
           />
-          <button type="submit">Login</button>
+          <input
+            type="password"
+            id="password"
+            name="password"
+            placeholder="Password"
+            autoComplete="current-password"
+            required
+            value={ password }
+            onChange={ (event) => setPassword(event.target.value) }
+          />
+          { error && <p className="error" role="alert">{ error }</p> }
+          <button type="submit" disabled={ submitting }>
+            { submitting ? 'Logging in…' : 'Login' }
+          </button>
         </div>
       </form>
     </div>

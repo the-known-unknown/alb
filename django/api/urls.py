@@ -6,11 +6,14 @@ https://docs.djangoproject.com/en/4.2/topics/http/urls/
 from django.contrib import admin
 from django.urls import path
 
-from api.views import LoginView
+from api.views import LoginView, LogoutView, MeView
 
 urlpatterns = [
-    # Django admin GUI for managing models registered in `db/admin.py`.
+    # Django admin GUI for managing models registered in `db/admin/`.
     # https://docs.djangoproject.com/en/4.2/ref/contrib/admin/
     path('admin/', admin.site.urls),
-    path('login/', LoginView.as_view(), name='login'),
+
+    path('auth/login/', LoginView.as_view(), name='auth-login'),
+    path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
+    path('auth/me/', MeView.as_view(), name='auth-me'),
 ]
