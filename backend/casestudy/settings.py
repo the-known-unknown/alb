@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'db',
     'api',
     'frontend',
+    'worker',
 ]
 
 MIDDLEWARE = [
@@ -177,6 +178,27 @@ JWT_COOKIE_NAME = 'access_token'
 # Requires HTTPS; off for local http://localhost development.
 JWT_COOKIE_SECURE = not DEBUG
 JWT_COOKIE_SAMESITE = 'Lax'
+
+# Background worker (backend/worker). See `python manage.py run_worker --help`.
+WORKER_TICK_SECONDS = 5.0                 # price refresh every 5s
+WORKER_SYNC_INTERVAL_SECONDS = 60 * 60    # ticker sync every hour (plus at startup)
+WORKER_SYNC_DAILY_AT = '16:15'            # and after market close (comma-separated)
+WORKER_TIMEZONE = 'America/New_York'      # for WORKER_SYNC_DAILY_AT
+
+# Logs go to stdout, so `docker compose logs` shows them.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'plain': {'format': '%(asctime)s %(levelname)-7s %(name)s: %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'plain'},
+    },
+    'loggers': {
+        'worker': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+    },
+}
 
 # Albert stock API (3rd-party integration, billed per call).
 # Sent in the `Albert-Case-Study-API-Key` header. Read via `django.conf.settings.ALB_API_KEY`.

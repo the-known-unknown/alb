@@ -7,8 +7,14 @@
 backend/dist:
 	mkdir -p backend/dist
 
-up: backend/dist ## Build the React client into backend/dist, then run web (Django, serving API + client), Postgres, Redis
+up: backend/dist ## Build the React client into backend/dist, then run web (Django, serving API + client), the worker, Postgres, Redis
 	docker compose up
+
+worker-logs: ## Follow the background worker's logs
+	docker compose logs -f worker
+
+worker-once: ## Run the worker in the foreground for a few fast ticks (timing check; stubs make no API calls)
+	docker compose run --rm -T --no-deps worker python manage.py run_worker --tick 2 --max-ticks 6
 
 down: ## Stop and remove all containers (the database volume is kept)
 	docker compose down --remove-orphans

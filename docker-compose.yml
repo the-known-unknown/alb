@@ -19,6 +19,19 @@ services:
       app:
         condition: service_completed_successfully
 
+  # Background worker: the only service that calls the Albert API. Run exactly one copy.
+  worker:
+    image: web:local
+    command: python manage.py run_worker
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_started
+    restart: unless-stopped
+    # Give the current tick time to finish on `docker compose stop`.
+    stop_grace_period: 15s
+
   # Postgres
   db:
     image: postgres:15-alpine3.18
