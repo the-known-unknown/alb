@@ -2,8 +2,9 @@
 Security model: a single stock market security (stock or ETF).
 
 Rows are created and kept up to date by the background worker (`backend/worker`):
-- the ticker sync inserts new tickers, updates names and prices, and marks tickers that
-  are no longer listed as inactive (`is_active=False`). Rows are never deleted;
+- the ticker sync inserts new tickers, updates names (and reactivates relisted tickers), and
+  marks tickers that are no longer listed as inactive (`is_active=False`). It never touches
+  prices. Rows are never deleted;
 - the price refresh updates `last_price` every few seconds, only for prices that changed.
 """
 

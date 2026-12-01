@@ -1,8 +1,14 @@
 from datetime import datetime, time, timedelta, timezone
+from decimal import Decimal
 from unittest import TestCase, mock
 
+from django.test import TestCase as DBTestCase
+
+from db.models import Security
+from utils.alb_client import AlbertApiError, AlbertUnavailableError
 from worker import runner
 from worker.exchanges import EXCHANGES, Exchange, get_exchange
+from worker.tasks import sync_tickers
 
 EXCHANGE = Exchange(code='test', timezone='America/New_York', opens=time(9, 0), closes=time(16, 30))
 
@@ -117,3 +123,94 @@ class RunTests(TestCase):
         with self.assertLogs('worker', level='ERROR') as logs:
             runner.run_job(boom, EXCHANGE)
         self.assertIn('[test] boom failed', logs.output[0])
+
+
+class SyncTickersTests(DBTestCase):
+    """The Albert client is mocked: no billed API calls."""
+
+    def sync(self, tickers):
+        client = mock.Mock()
+        client.get_tickers.return_value = tickers
+        with self.assertLogs('worker', level='INFO') as logs:
+            sync_tickers(EXCHANGE, client=client)
+        client.get_tickers.assert_called_once_with()
+        client.get_prices.assert_not_called()
+        return logs.output[-1]
+
+    def rows(self):
+        return {s.ticker: (s.name, s.is_active) for s in Security.objects.filter(exchange='test')}
+
+    def test_inserts_new_tickers(self):
+        log = self.sync({'AAPL': 'Apple', 'BRK.B': 'Berkshire Hathaway'})
+        self.assertEqual(self.rows(), {'AAPL': ('Apple', True), 'BRK.B': ('Berkshire Hathaway', True)})
+        self.assertIn('[test] sync_tickers: 2 listed, 2 new, 0 updated, 0 delisted', log)
+        self.assertIsNone(Security.objects.get(ticker='AAPL').last_price)
+
+    def test_updates_names_reactivates_and_delists(self):
+        Security.objects.create(exchange='test', ticker='AAPL', name='Apple')
+        Security.objects.create(exchange='test', ticker='GOOG', name='Old name')
+        Security.objects.create(exchange='test', ticker='ATVI', name='Activision', is_active=False)
+        Security.objects.create(exchange='test', ticker='WBD', name='Warner')
+
+        log = self.sync({'AAPL': 'Apple', 'GOOG': 'Alphabet', 'ATVI': 'Activision'})
+
+        self.assertEqual(self.rows(), {
+            'AAPL': ('Apple', True),
+            'GOOG': ('Alphabet', True),
+            'ATVI': ('Activision', True),
+            'WBD': ('Warner', False),
+        })
+        self.assertIn('3 listed, 0 new, 2 updated, 1 delisted', log)
+
+    def test_writes_only_changed_rows_and_keeps_prices(self):
+        unchanged = Security.objects.create(exchange='test', ticker='AAPL', name='Apple',
+                                            last_price=Decimal('352.16'))
+        renamed = Security.objects.create(exchange='test', ticker='GOOG', name='Old name',
+                                          last_price=Decimal('0.4619'))
+
+        log = self.sync({'AAPL': 'Apple', 'GOOG': 'Alphabet'})
+
+        unchanged_after = Security.objects.get(pk=unchanged.pk)
+        renamed_after = Security.objects.get(pk=renamed.pk)
+        self.assertEqual(unchanged_after.updated_at, unchanged.updated_at)
+        self.assertGreater(renamed_after.updated_at, renamed.updated_at)
+        self.assertEqual(unchanged_after.last_price, Decimal('352.16'))
+        self.assertEqual(renamed_after.last_price, Decimal('0.4619'))
+        self.assertIn('0 new, 1 updated, 0 delisted', log)
+
+    def test_already_inactive_ticker_is_not_rewritten(self):
+        gone = Security.objects.create(exchange='test', ticker='WBD', name='Warner', is_active=False)
+        log = self.sync({'AAPL': 'Apple'})
+        self.assertEqual(Security.objects.get(pk=gone.pk).updated_at, gone.updated_at)
+        self.assertIn('1 new, 0 updated, 0 delisted', log)
+
+    def test_only_touches_its_own_exchange(self):
+        other = Security.objects.create(exchange='other', ticker='AAPL', name='Apple elsewhere')
+        self.sync({'GOOG': 'Alphabet'})
+        other.refresh_from_db()
+        self.assertEqual((other.name, other.is_active), ('Apple elsewhere', True))
+
+    def test_empty_response_is_an_error_and_writes_nothing(self):
+        Security.objects.create(exchange='test', ticker='AAPL', name='Apple')
+        client = mock.Mock()
+        client.get_tickers.return_value = {}
+        with self.assertRaises(AlbertApiError):
+            sync_tickers(EXCHANGE, client=client)
+        self.assertEqual(self.rows(), {'AAPL': ('Apple', True)})
+
+    def test_api_error_writes_nothing(self):
+        Security.objects.create(exchange='test', ticker='AAPL', name='Apple')
+        client = mock.Mock()
+        client.get_tickers.side_effect = AlbertUnavailableError('down')
+        with self.assertRaises(AlbertUnavailableError):
+            sync_tickers(EXCHANGE, client=client)
+        self.assertEqual(self.rows(), {'AAPL': ('Apple', True)})
+
+    def test_failure_midway_rolls_back(self):
+        Security.objects.create(exchange='test', ticker='WBD', name='Warner')
+        client = mock.Mock()
+        client.get_tickers.return_value = {'AAPL': 'Apple'}
+        with mock.patch('django.db.models.query.QuerySet.update', side_effect=RuntimeError('db')), \
+                self.assertRaises(RuntimeError):
+            sync_tickers(EXCHANGE, client=client)
+        self.assertEqual(self.rows(), {'WBD': ('Warner', True)})

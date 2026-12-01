@@ -76,3 +76,13 @@ Feature progression for the Albert stock watchlist case study.
 - Switch modes with `make worker-all` or `make worker-trading-hours`. `make worker-logs` shows what the worker is doing.
 - The two jobs are placeholders for now: they print a message so the timing can be checked, and will do the real work next.
 - If a job fails, the worker logs the error and keeps going. Stopping the container lets it finish cleanly.
+
+## 8 - Ticker sync does real work
+- The worker's "sync tickers" job is no longer a placeholder. It asks Albert for the list of stocks (1 call each time it runs, so about 3 a day) and saves it in the stock table.
+- New stocks are added. Stocks whose name changed get the new name. A stock that was delisted and comes back is switched back on.
+- Stocks missing from Albert's list are switched off, not deleted, so watchlists can still show them.
+- Only stocks that actually changed are written, so each stock's "last changed" time stays true.
+- It never touches prices. That's the other job's work.
+- Everything is saved in one go: if anything fails partway, nothing is saved, and the next sync tries again.
+- If Albert ever sends back an empty list, the sync stops instead of switching off every stock.
+- Each run prints a short summary, like `99 listed, 0 new, 0 updated, 0 delisted`.
