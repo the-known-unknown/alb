@@ -141,3 +141,10 @@ Feature progression for the Albert stock watchlist case study.
 - Until a stock has seen its first market open (a fresh install, or a newly listed stock), there's no previous close, so the change is left empty rather than guessed.
 - If the worker isn't running at 9:00, that day's close isn't saved, and the change is measured from an older close until the next open. Weekends aren't treated specially yet.
 - The API also returns the previous close, so the app can show it or work out a percentage.
+
+## 16 - Redis client
+- A small client for Redis, the fast in-memory store that's already running next to the database. It's the first step toward serving prices from a cache instead of the database.
+- It does two things: save a value under a name (optionally for a set time, like 10 minutes), and read it back. If nothing is saved under that name, you get nothing back.
+- Values are saved as plain text that keeps their shape, so a list or a set of fields comes back exactly as it went in. Prices are saved as text so they stay exact.
+- If Redis is down or slow, it gives up within half a second and says so, so the app can fall back to the database instead of hanging.
+- Nothing uses it yet. That comes next.
