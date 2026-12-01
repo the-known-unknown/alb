@@ -12,7 +12,7 @@ import threading
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from worker.exchanges import EXCHANGES, get_exchange
+from utils.exchanges import EXCHANGES, get_exchange
 from worker.runner import REFRESH_MODES, run
 
 

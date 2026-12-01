@@ -179,7 +179,7 @@ JWT_COOKIE_NAME = 'access_token'
 JWT_COOKIE_SECURE = not DEBUG
 JWT_COOKIE_SAMESITE = 'Lax'
 
-# Background worker (backend/worker). Exchange hours live in worker/exchanges.py.
+# Background worker (backend/worker). Exchange hours and currency live in utils/exchanges.py.
 WORKER_TICK_SECONDS = 5                   # refresh prices every 5s
 # 'all': refresh prices around the clock (makes API calls at night too).
 # 'trading_hours': only while the exchange is open; otherwise each tick just logs that it's halted.

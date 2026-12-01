@@ -117,3 +117,8 @@ Feature progression for the Albert stock watchlist case study.
 - It uses the same shared price saver as the ticker sync: only changed prices are written, the price change is recorded, and temporary failures are retried.
 - If a refresh fails, the error is logged and the next one, 5 seconds later, tries again.
 - Each run prints a short summary, like `5 watched, 2 changed`.
+
+## 13 - Exchange settings shared, with currency
+- The list of exchanges and their settings moved out of the worker into a shared place (`utils/exchanges.py`), so the worker and the API read the same thing.
+- Each exchange now also says which currency its prices are in, and the symbol to show (for example USD and $). If an exchange doesn't say, it's USD and $.
+- Nothing changed for users at this stage. The worker works exactly as before.

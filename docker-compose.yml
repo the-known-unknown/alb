@@ -20,7 +20,7 @@ services:
         condition: service_completed_successfully
 
   # Background worker for the casestudy exchange: the only service that calls the Albert API.
-  # One worker per exchange (see backend/worker/exchanges.py); run exactly one copy of each.
+  # One worker per exchange (see backend/utils/exchanges.py); run exactly one copy of each.
   casestudy-exch-worker:
     image: web:local
     # REFRESH_MODE: 'all' (default; refresh prices around the clock) or 'trading_hours'
