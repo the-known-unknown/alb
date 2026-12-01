@@ -43,6 +43,9 @@ migrate: ## Create and apply database migrations
 	docker compose run web python manage.py makemigrations
 	docker compose run web python manage.py migrate
 
+test: backend/dist ## Run all backend tests (uses a throwaway test database; no billed API calls). Pass a subset with: make test t=api
+	docker compose run --rm -T -e DJANGO_TEST_DB_NAME=test_postgres_$$$$ web python manage.py test $(t) --noinput
+
 open-admin: ## Open the Django admin page
 	open http://localhost:8000/admin
 

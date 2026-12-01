@@ -92,6 +92,11 @@ DATABASES = {
         'PASSWORD': 'postgres',
         'HOST': 'db',
         'PORT': '5432',
+        'TEST': {
+            # Each test run creates and drops this database. A unique name per run (set by
+            # `make test`) lets two runs happen at once without dropping each other's database.
+            'NAME': os.environ.get('DJANGO_TEST_DB_NAME', 'test_postgres'),
+        },
     }
 }
 

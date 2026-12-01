@@ -94,6 +94,7 @@ Run these commands in a separate terminal.
 
 #### Other useful commands
 - `make build-client` - rebuild the React client after changing client code, without restarting the stack. Refresh the browser to see changes.
+- `make test` - run all backend tests in a throwaway test database (no billed API calls). Run a subset with `make test t=api` (or `t=db`, `t=utils`).
 - `make migrate` - re-run after changing models in `backend/db/models/`.
 - `make build` - re-run after changing `backend/requirements.txt` or `client/package.json`.
 - `make sh` / `make psql` - open a shell in the Django container, or a Postgres shell.

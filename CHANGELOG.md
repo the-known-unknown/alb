@@ -48,3 +48,17 @@ Feature progression for the Albert stock watchlist case study.
 - `/auth/me/` (and the login response) now also says whether you're a staff user or a normal user, so the page can show different things to each.
 - That flag only changes what the page shows. Staff-only actions are still checked by the server, so changing it in the browser doesn't grant anything.
 - A fresh copy of the project now builds without errors. The folder the web page is built into is created automatically if it's missing.
+
+## 6 - Stock table and Albert API client
+- The stock table (`Security`) now holds everything the app needs about each stock:
+  - its ticker, company name, and the exchange it trades on (`casestudy` for now, so more exchanges can be added later)
+  - its latest price, with 4 decimal places, since some stocks cost less than a dollar (like 0.4619)
+  - whether it's still listed. A stock that gets delisted is switched off instead of deleted, so anyone watching it can still see it.
+  - when it was added and when it last changed
+- The same ticker can exist on different exchanges, but only once on each.
+- A small client now talks to Albert's stock API. It can get the full list of stocks, and get prices for any list of stocks.
+  - It's the only code that calls Albert, which matters because every call costs money.
+  - It never repeats a call on its own. If something fails, it says exactly what went wrong (bad key, unknown stock, API down) so the caller can decide what to do.
+  - It splits very long lists into a few calls, because a single request can only be so long.
+- The admin can now browse stocks, search them, and filter by exchange or listed status.
+- `make test` runs all the tests in one go. The tests use a throwaway database and never call the real API, so they cost nothing.

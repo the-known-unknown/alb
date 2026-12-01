@@ -34,11 +34,16 @@ class RandomPasswordTests(TestCase):
         self.assertTrue(user.check_password('chosen-pass'))
 
 
+def printed_password(output):
+    """The password `create_user` printed. Callers pass no_color=True so no ANSI codes are mixed in."""
+    return output.split('password=')[1].split()[0]
+
+
 class CreateUserCommandTests(TestCase):
     def test_prints_working_password(self):
         out = StringIO()
-        call_command('create_user', 'erin', email='erin@example.com', stdout=out)
-        password = out.getvalue().split('password=')[1].strip()
+        call_command('create_user', 'erin', email='erin@example.com', stdout=out, no_color=True)
+        password = printed_password(out.getvalue())
         self.assertTrue(User.objects.get(username='erin').check_password(password))
 
     def test_rejects_duplicate_email(self):
@@ -56,9 +61,9 @@ class CreateUserCommandTests(TestCase):
     def test_restores_soft_deleted_user_with_new_password(self):
         user = User.objects.create_user('hank', email='hank@example.com', password='old-pass', is_active=False)
         out = StringIO()
-        call_command('create_user', 'hank', email='hank@example.com', first_name='Hank', stdout=out)
+        call_command('create_user', 'hank', email='hank@example.com', first_name='Hank', stdout=out, no_color=True)
         self.assertIn('Restored', out.getvalue())
-        password = out.getvalue().split('password=')[1].strip()
+        password = printed_password(out.getvalue())
         user.refresh_from_db()
         self.assertTrue(user.is_active)
         self.assertEqual(user.first_name, 'Hank')

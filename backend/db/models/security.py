@@ -1,9 +1,10 @@
 """
 Security model: a single stock market security (stock or ETF).
 
-We have added the initial Security model for you with common fields for a
-stock market security. Add any additional fields you need to this model to
-complete the case study.
+Rows are created and kept up to date by the background worker (`backend/worker`):
+- the ticker sync inserts new tickers, updates names and prices, and marks tickers that
+  are no longer listed as inactive (`is_active=False`). Rows are never deleted;
+- the price refresh updates `last_price` every few seconds, only for prices that changed.
 """
 
 from django.db import models
@@ -15,16 +16,42 @@ class Security(models.Model):
     Google, SPDR S&P 500 ETF Trust, etc.
     """
 
-    # The security’s name (e.g. Netflix Inc)
-    name = models.TextField(null=False, blank=False)
+    # The security's ticker (e.g. NFLX). Unique per exchange (see Meta); the worker upserts on
+    # (exchange, ticker).
+    ticker = models.TextField()
 
-    # The security’s ticker (e.g. NFLX)
-    ticker = models.TextField(null=False, blank=False)
+    # The security's name (e.g. Netflix Inc)
+    name = models.TextField()
 
-    # This field is used to store the last price of a security
-    last_price = models.DecimalField(
-        null=True, blank=True, decimal_places=2, max_digits=11,
-    )
+    # Where the security trades. Everything comes from the case study API for now; kept as a
+    # column so other exchanges can be added later.
+    exchange = models.TextField(default='casestudy')
 
-    # TODO: Add additional fields here.
-    # ex: description, exchange name, etc.
+    # Latest known price. Null when the API has no price for a listed ticker (e.g. ATVI).
+    # 4 decimal places: the API returns prices like 0.4619.
+    last_price = models.DecimalField(null=True, blank=True, decimal_places=4, max_digits=14)
+
+    # False once the ticker is no longer listed (delisted). Kept so watchlists can still show it.
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    # Set automatically by save(). Bulk writes skip auto_now, so the worker sets it explicitly
+    # on the rows it changes. It only moves when a row actually changes.
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['exchange', 'ticker']
+        verbose_name_plural = 'securities'
+        constraints = [
+            # The same symbol may list on different exchanges, but only once per exchange.
+            # Its index (exchange, ticker) also serves lookups by exchange.
+            models.UniqueConstraint(fields=['exchange', 'ticker'], name='security_unique_exchange_ticker'),
+        ]
+        indexes = [
+            # Lookups by ticker alone, e.g. search and the watchlist's "add by ticker".
+            models.Index(fields=['ticker'], name='security_ticker_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.ticker} ({self.exchange})'
