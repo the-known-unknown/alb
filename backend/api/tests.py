@@ -122,7 +122,7 @@ class StocksApiTestCase(APITestCase):
         self.other = User.objects.create_user('bob', email='bob@example.com')
         self.client.force_authenticate(self.user)
         self.aapl = Security.objects.create(ticker='AAPL', name='Apple Inc', last_price=Decimal('352.1600'),
-                                            price_change=Decimal('-1.2550'))
+                                            previous_close=Decimal('353.4150'))
         self.snap = Security.objects.create(ticker='SNAP', name='Snap Inc', last_price=Decimal('0.4619'))
         self.msft = Security.objects.create(ticker='MSFT', name='Microsoft', last_price=None)
         self.gone = Security.objects.create(ticker='APPX', name='Delisted Apps', is_active=False)
@@ -145,10 +145,17 @@ class SecuritySearchTests(StocksApiTestCase):
         aapl, snap = self.search('ap').data
         self.assertEqual(aapl, {
             'id': self.aapl.pk, 'ticker': 'AAPL', 'name': 'Apple Inc', 'exchange': 'casestudy',
-            'currency': 'USD', 'symbol': '$', 'last_price': '352.16', 'price_change': '-1.26',
+            'currency': 'USD', 'symbol': '$', 'last_price': '352.16', 'previous_close': '353.42',
+            'price_change': '-1.26',  # since previous close: -1.2550, rounded half-up
             'on_watchlist': True,
         })
-        self.assertEqual((snap['last_price'], snap['price_change'], snap['on_watchlist']), ('0.46', None, False))
+        # No previous close yet (before the first open): change unknown.
+        self.assertEqual((snap['last_price'], snap['previous_close'], snap['price_change'], snap['on_watchlist']),
+                         ('0.46', None, None, False))
+
+    def test_unchanged_since_close_is_zero(self):
+        Security.objects.filter(pk=self.aapl.pk).update(previous_close=Decimal('352.16'))
+        self.assertEqual(self.search('aapl').data[0]['price_change'], '0.00')
 
     def test_null_price_stays_null(self):
         self.assertIsNone(self.search('msft').data[0]['last_price'])

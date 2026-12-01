@@ -5,8 +5,9 @@ Rows are created and kept up to date by the background worker (`backend/worker`)
 - the ticker sync inserts new tickers, updates names (and reactivates relisted tickers), and
   marks tickers that are no longer listed as inactive (`is_active=False`). It never touches
   prices. Rows are never deleted;
-- the price refresh updates `last_price` every few seconds, only for prices that changed,
-  and records the move in `price_change`.
+- the price refresh updates `last_price` every few seconds, only for prices that changed;
+- at each exchange open, `previous_close` is set to `last_price` (yesterday's close), so the
+  day's change is `last_price - previous_close` (computed by the API, not stored).
 """
 
 from django.db import models
@@ -33,10 +34,9 @@ class Security(models.Model):
     # 4 decimal places: the API returns prices like 0.4619.
     last_price = models.DecimalField(null=True, blank=True, decimal_places=4, max_digits=14)
 
-    # Signed change from the previous price to last_price (e.g. -1.2500). Only set when the
-    # price changes, so it's the move from the last *different* price and stays until the next
-    # move. Null when either price is null (nothing to compare with).
-    price_change = models.DecimalField(null=True, blank=True, decimal_places=4, max_digits=14)
+    # The previous trading day's closing price. Set once a day at the exchange's open, from
+    # last_price. Null until the first open after the security appears (no close known yet).
+    previous_close = models.DecimalField(null=True, blank=True, decimal_places=4, max_digits=14)
 
     # False once the ticker is no longer listed (delisted). Kept so watchlists can still show it.
     is_active = models.BooleanField(default=True)
@@ -62,3 +62,10 @@ class Security(models.Model):
 
     def __str__(self):
         return f'{self.ticker} ({self.exchange})'
+
+    @property
+    def price_change(self):
+        """Change since the previous day's close (signed), or None if either price is unknown."""
+        if self.last_price is None or self.previous_close is None:
+            return None
+        return self.last_price - self.previous_close

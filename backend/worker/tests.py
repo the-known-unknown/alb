@@ -1,3 +1,4 @@
+import sys
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from unittest import TestCase, mock
@@ -15,7 +16,7 @@ from utils.alb_client import (
 )
 from worker import prices, runner
 from utils.exchanges import Exchange
-from worker.tasks import refresh_prices, sync_tickers
+from worker.tasks import open_market, refresh_prices, sync_tickers
 
 EXCHANGE = Exchange(code='test', timezone='America/New_York', opens=time(9, 0), closes=time(16, 30))
 
@@ -29,7 +30,7 @@ def ny(hour, minute=0):
 class SchedulerTests(TestCase):
     @staticmethod
     def name(job):
-        """The scheduled function's name: refresh_tick, or the task run_job wraps (sync_tickers)."""
+        """The scheduled function's name: refresh_tick, or the task run_job wraps."""
         func = job.job_func.func
         return job.job_func.args[0].__name__ if func is runner.run_job else func.__name__
 
@@ -37,10 +38,10 @@ class SchedulerTests(TestCase):
         return {(self.name(job), job.interval, job.unit, str(job.at_time))
                 for job in runner.build_scheduler(EXCHANGE, tick_seconds=5).jobs}
 
-    def test_refresh_every_tick_and_sync_at_open_and_close(self):
+    def test_refresh_every_tick_open_market_at_open_and_sync_at_close(self):
         self.assertEqual(self.jobs(), {
             ('refresh_tick', 5, 'seconds', 'None'),
-            ('sync_tickers', 1, 'days', '09:00:00'),
+            ('open_market', 1, 'days', '09:00:00'),
             ('sync_tickers', 1, 'days', '16:30:00'),
         })
 
@@ -266,28 +267,12 @@ class UpdatePricesTests(DBTestCase):
         self.assertEqual(self.price(self.goog), Decimal('200.5'))
         self.assertIsNone(self.price(self.atvi))
 
-    def test_records_price_change(self, sleep):
-        Security.objects.filter(pk=self.aapl.pk).update(price_change=Decimal('5'))
-        Security.objects.create(exchange='test', ticker='NEW', name='New')  # no price yet
-        client = fake_client(prices={'AAPL': Decimal('352.16'),     # unchanged
-                                     'GOOG': Decimal('192.37'),     # down
-                                     'ATVI': None,                  # price gone
-                                     'NEW': Decimal('10')})         # first price
-        prices.update_prices(EXCHANGE, ['AAPL', 'GOOG', 'ATVI', 'NEW'], client)
-
-        change = {s.ticker: s.price_change for s in Security.objects.filter(exchange='test')}
-        self.assertEqual(change, {
-            'AAPL': Decimal('5'),           # not rewritten: keeps the last move
-            'GOOG': Decimal('-1.2500'),
-            'ATVI': None,
-            'NEW': None,
-        })
-
-    def test_price_change_is_null_after_a_gap(self, sleep):
-        prices.update_prices(EXCHANGE, ['ATVI'], fake_client(prices={'ATVI': None}))
-        prices.update_prices(EXCHANGE, ['ATVI'], fake_client(prices={'ATVI': Decimal('82')}))
-        atvi = Security.objects.get(pk=self.atvi.pk)
-        self.assertEqual((atvi.last_price, atvi.price_change), (Decimal('82'), None))
+    def test_price_writes_leave_previous_close_alone(self, sleep):
+        Security.objects.filter(pk=self.goog.pk).update(previous_close=Decimal('190'))
+        prices.update_prices(EXCHANGE, ['GOOG'], fake_client(prices={'GOOG': Decimal('192.37')}))
+        goog = Security.objects.get(pk=self.goog.pk)
+        self.assertEqual((goog.last_price, goog.previous_close), (Decimal('192.37'), Decimal('190')))
+        self.assertEqual(goog.price_change, Decimal('2.37'))
 
     def test_rounds_to_four_places_before_comparing(self, sleep):
         client = fake_client(prices={'AAPL': Decimal('352.160049')})
@@ -370,8 +355,7 @@ class RefreshPricesTests(DBTestCase):
         client, log = self.refresh({'AAPL': Decimal('2'), 'GOOG': Decimal('3')})
 
         client.get_prices.assert_called_once_with(['AAPL', 'GOOG'])
-        aapl = Security.objects.get(pk=self.aapl.pk)
-        self.assertEqual((aapl.last_price, aapl.price_change), (Decimal('2'), Decimal('1')))
+        self.assertEqual(Security.objects.get(pk=self.aapl.pk).last_price, Decimal('2'))
         self.assertIn('[test] refresh_prices: 2 watched, 2 changed', log)
 
     def test_skips_unwatched_inactive_and_other_exchange_securities(self):
@@ -397,3 +381,74 @@ class RefreshPricesTests(DBTestCase):
         with self.assertRaises(AlbertInvalidTickerError):
             refresh_prices(EXCHANGE, client=client)
         self.assertEqual(Security.objects.get(pk=self.aapl.pk).last_price, Decimal('1'))
+
+
+class RecordClosesTests(DBTestCase):
+    """Market open: last_price becomes previous_close. No API calls."""
+
+    def setUp(self):
+        self.aapl = Security.objects.create(exchange='test', ticker='AAPL', name='Apple',
+                                            last_price=Decimal('351.24'), previous_close=Decimal('350.88'))
+        self.same = Security.objects.create(exchange='test', ticker='SAME', name='Same',
+                                            last_price=Decimal('10'), previous_close=Decimal('10'))
+        self.atvi = Security.objects.create(exchange='test', ticker='ATVI', name='Activision')  # no price
+        self.new = Security.objects.create(exchange='test', ticker='NEW', name='New', last_price=Decimal('5'))
+        self.other = Security.objects.create(exchange='other', ticker='AAPL', name='Apple',
+                                             last_price=Decimal('1'), previous_close=Decimal('2'))
+
+    def get(self, security):
+        return Security.objects.get(pk=security.pk)
+
+    def record(self):
+        with self.assertLogs('worker', level='INFO') as logs:
+            count = prices.record_closes(EXCHANGE)
+        return count, logs.output
+
+    def test_last_price_becomes_previous_close_and_change_resets(self):
+        count, logs = self.record()
+
+        self.assertEqual(count, 2)  # AAPL and NEW changed
+        aapl = self.get(self.aapl)
+        self.assertEqual((aapl.previous_close, aapl.price_change), (Decimal('351.24'), Decimal('0')))
+        self.assertEqual(self.get(self.new).previous_close, Decimal('5'))
+        self.assertIsNone(self.get(self.atvi).previous_close)
+        self.assertIn('[test] previous close recorded for 2 securities', logs[0])
+
+    def test_unchanged_rows_are_not_rewritten(self):
+        self.record()
+        self.assertEqual(self.get(self.same).updated_at, self.same.updated_at)
+        self.assertEqual(self.get(self.atvi).updated_at, self.atvi.updated_at)
+
+    def test_null_price_clears_previous_close(self):
+        Security.objects.filter(pk=self.aapl.pk).update(last_price=None)
+        self.record()
+        self.assertIsNone(self.get(self.aapl).previous_close)
+
+    def test_only_touches_its_own_exchange(self):
+        self.record()
+        self.assertEqual(self.get(self.other).previous_close, Decimal('2'))
+
+    def test_day_change_holds_across_unchanged_ticks(self):
+        self.record()  # 09:00: previous_close = 351.24
+        for _ in range(2):
+            prices.update_prices(EXCHANGE, ['AAPL'], fake_client(prices={'AAPL': Decimal('352.60')}))
+        self.assertEqual(self.get(self.aapl).price_change, Decimal('1.36'))  # the day's move, not 0
+
+
+class OpenMarketTests(DBTestCase):
+    def test_records_closes_before_syncing(self):
+        aapl = Security.objects.create(exchange='test', ticker='AAPL', name='Apple', last_price=Decimal('100'))
+        client = fake_client({'AAPL': 'Apple'}, {'AAPL': Decimal('101')})
+
+        # Patched where sync_tickers looks it up. `worker.tasks.sync_tickers` is the function
+        # (re-exported by the package), so the module is reached through sys.modules.
+        module = sys.modules['worker.tasks.sync_tickers']
+        with mock.patch.object(module, 'AlbertClient', return_value=client), \
+                self.assertLogs('worker', level='INFO') as logs:
+            open_market(EXCHANGE)
+
+        aapl.refresh_from_db()
+        self.assertEqual((aapl.previous_close, aapl.last_price, aapl.price_change),
+                         (Decimal('100'), Decimal('101'), Decimal('1')))
+        self.assertIn('[test] previous close recorded for 1 securities', logs.output[0])
+        self.assertIn('[test] sync_tickers: prices: 1 fetched, 1 changed', logs.output[-1])

@@ -132,3 +132,12 @@ Feature progression for the Albert stock watchlist case study.
 - Delisted stocks you already watch stay saved, but aren't shown.
 - Prices are shown with 2 decimals (like 352.16), along with the currency and its symbol (USD, $). The change in price has a sign, like -1.26.
 - None of these call Albert. Prices come from our database, which the worker keeps up to date, so more users doesn't mean more cost.
+
+## 15 - Price change is now "since yesterday's close"
+- The price change used to be the last move, kept until the price moved again. So after the market closed, a stock kept showing its last little move (like +0.36) forever, even though nothing was changing.
+- Now it's how much the price has moved since the previous day's close, the way most stock apps show it. If a stock closed at $5 and is now $4.50, the change is -0.50, and it stays -0.50 until the price moves again.
+- Each stock now remembers its previous close. Every day when the market opens (9:00 New York time), the worker saves each stock's last price as its previous close, then gets the new day's prices. This costs no extra API calls.
+- The change is worked out from the current price and the previous close whenever the app asks, so there's nothing extra to keep in sync.
+- Until a stock has seen its first market open (a fresh install, or a newly listed stock), there's no previous close, so the change is left empty rather than guessed.
+- If the worker isn't running at 9:00, that day's close isn't saved, and the change is measured from an older close until the next open. Weekends aren't treated specially yet.
+- The API also returns the previous close, so the app can show it or work out a percentage.

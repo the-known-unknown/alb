@@ -1,6 +1,7 @@
 """
 The worker for one exchange:
-- at startup, and at the exchange's open and close (local time): sync tickers
+- at startup and at the exchange's close (local time): sync tickers
+- at the exchange's open: record yesterday's closes, then sync tickers (`open_market`)
 - every `tick_seconds`: refresh prices. In refresh mode "trading_hours", outside the exchange's
   hours this only logs that it's halted (no API calls). In mode "all" it always runs.
 
@@ -25,8 +26,8 @@ def build_scheduler(exchange, tick_seconds=5, refresh_mode=REFRESH_ALL):
         raise ValueError(f'Unknown refresh mode {refresh_mode!r}. Use one of: {", ".join(REFRESH_MODES)}')
     scheduler = schedule.Scheduler()
     scheduler.every(tick_seconds).seconds.do(refresh_tick, exchange, refresh_mode)
-    for at in (exchange.opens, exchange.closes):
-        scheduler.every().day.at(at.strftime('%H:%M'), exchange.timezone).do(run_job, tasks.sync_tickers, exchange)
+    for at, job in ((exchange.opens, tasks.open_market), (exchange.closes, tasks.sync_tickers)):
+        scheduler.every().day.at(at.strftime('%H:%M'), exchange.timezone).do(run_job, job, exchange)
     return scheduler
 
 
@@ -44,7 +45,7 @@ def run(exchange, tick_seconds=5, refresh_mode=REFRESH_ALL, stop=None):
     stop = stop or threading.Event()
     scheduler = build_scheduler(exchange, tick_seconds, refresh_mode)
     logger.info('[%s] worker started: refresh mode %r, refresh prices every %ss; '
-                'sync tickers at startup, %s and %s (%s)',
+                'sync tickers at startup, %s (after recording closes) and %s (%s)',
                 exchange.code, refresh_mode, tick_seconds, exchange.opens.strftime('%H:%M'),
                 exchange.closes.strftime('%H:%M'), exchange.timezone)
 

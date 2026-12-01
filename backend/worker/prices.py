@@ -10,12 +10,14 @@ Fetch prices from the Albert API and save the ones that changed. Shared by the w
   already made.
 - Only rows whose price changed are written, with `updated_at` set (bulk writes skip auto_now).
   A null price from the API is saved as null ("no price").
-- Each written price also records `price_change` (new minus old), or null when either is null.
+
+Also `record_closes`: at the exchange's open, keep last_price as `previous_close`.
 """
 import logging
 import time
 from decimal import Decimal
 
+from django.db.models import F
 from django.utils import timezone
 
 from db.models import Security
@@ -59,17 +61,30 @@ def _get_prices_with_retry(exchange, client, tickers):
 
 def _save_changed(exchange, prices):
     now = timezone.now()
-    rows = Security.objects.filter(exchange=exchange.code, ticker__in=prices) \
-        .only('id', 'ticker', 'last_price', 'price_change')
+    rows = Security.objects.filter(exchange=exchange.code, ticker__in=prices).only('id', 'ticker', 'last_price')
     updates = []
     for row in rows:
         price = prices[row.ticker]
         if price is not None:
             price = price.quantize(PRICE_PLACES)
         if price != row.last_price:
-            row.price_change = None if price is None or row.last_price is None else price - row.last_price
             row.last_price = price
             row.updated_at = now
             updates.append(row)
-    Security.objects.bulk_update(updates, ['last_price', 'price_change', 'updated_at'])
+    Security.objects.bulk_update(updates, ['last_price', 'updated_at'])
     return len(updates)
+
+
+def record_closes(exchange):
+    """
+    Keep each security's last_price as its `previous_close`. Run at the exchange's open, before
+    any new price: last_price is then the previous day's close (the close-time sync fetched it,
+    and prices don't move overnight). One UPDATE, no API calls. Returns the number of rows.
+    """
+    # Skip rows already equal (including both null), so updated_at only moves on real changes.
+    count = Security.objects.filter(exchange=exchange.code) \
+        .exclude(previous_close=F('last_price')) \
+        .exclude(previous_close__isnull=True, last_price__isnull=True) \
+        .update(previous_close=F('last_price'), updated_at=timezone.now())
+    logger.info('[%s] previous close recorded for %d securities', exchange.code, count)
+    return count

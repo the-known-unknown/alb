@@ -43,17 +43,22 @@ class SecuritySerializer(serializers.ModelSerializer):
     """
     A security with its latest price and the exchange's currency.
 
+    `price_change` is the change since the previous day's close (last_price - previous_close),
+    computed from the stored 4-decimal prices, then rounded. Null if either price is null.
+
     Pass `watched_ids` (a set of security ids) in the context to include `on_watchlist`.
     """
 
     last_price = MoneyField()
+    previous_close = MoneyField()
     price_change = MoneyField()
     currency = serializers.SerializerMethodField()
     symbol = serializers.SerializerMethodField()
 
     class Meta:
         model = Security
-        fields = ('id', 'ticker', 'name', 'exchange', 'currency', 'symbol', 'last_price', 'price_change')
+        fields = ('id', 'ticker', 'name', 'exchange', 'currency', 'symbol',
+                  'last_price', 'previous_close', 'price_change')
         read_only_fields = fields
 
     def get_currency(self, security):
