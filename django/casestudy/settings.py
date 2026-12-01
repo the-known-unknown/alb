@@ -175,4 +175,4 @@ JWT_COOKIE_SAMESITE = 'Lax'
 
 # Albert stock API (3rd-party integration, billed per call).
 # Sent in the `Albert-Case-Study-API-Key` header. Read via `django.conf.settings.ALB_API_KEY`.
-ALB_API_KEY = '<paste-your-albert-api-key-here>'
+ALB_API_KEY = 'd2db5753-33f6-4e25-b915-6cbdda7953e7'
