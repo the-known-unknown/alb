@@ -86,7 +86,7 @@ Run these once, in order, in a single terminal.
 - `make createusers` - this will create user1 and user2 with random passwords, printed once in the terminal. Save them; only the hashes are stored. Only run this once; re-running fails because the users already exist. You can also add users in the Django admin, which shows a random password once after saving.
 
 #### Running the app
-- `make up` - this will build the React client into `django/dist`, then start the Django service, Postgres, and Redis. Stop with `Ctrl+C` or `make down`.
+- `make up` - this will build the React client into `backend/dist`, then start the Django service, Postgres, and Redis. Stop with `Ctrl+C` or `make down`.
 
 Run these commands in a separate terminal.
 - `make open-app` - this will open the React app (http://localhost:8000) in your browser.
@@ -94,8 +94,8 @@ Run these commands in a separate terminal.
 
 #### Other useful commands
 - `make build-client` - rebuild the React client after changing client code, without restarting the stack. Refresh the browser to see changes.
-- `make migrate` - re-run after changing models in `django/db/models.py`.
-- `make build` - re-run after changing `django/requirements.txt` or `client/package.json`.
+- `make migrate` - re-run after changing models in `backend/db/models/`.
+- `make build` - re-run after changing `backend/requirements.txt` or `client/package.json`.
 - `make sh` / `make psql` - open a shell in the Django container, or a Postgres shell.
 - `docker compose down -v` - stop everything and wipe the database (then re-run the first-time setup).
 

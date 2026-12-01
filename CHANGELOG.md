@@ -42,3 +42,9 @@ Feature progression for the Albert stock watchlist case study.
 - If a user is switched off, their pass stops working right away.
 - Refreshing the page keeps you logged in, because the page asks `/auth/me/` who you are.
 - The old `/login/` address is gone. `/auth/login/` replaces it.
+
+## 5 - Backend folder renamed and staff status added
+- The `django/` folder is now called `backend/`, so its name says what it is. Its contents didn't change.
+- `/auth/me/` (and the login response) now also says whether you're a staff user or a normal user, so the page can show different things to each.
+- That flag only changes what the page shows. Staff-only actions are still checked by the server, so changing it in the browser doesn't grant anything.
+- A fresh copy of the project now builds without errors. The folder the web page is built into is created automatically if it's missing.

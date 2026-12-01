@@ -2,13 +2,18 @@
 .PHONY: help dev
 
 
-up: ## Build the React client into django/dist, then run web (Django, serving API + client), Postgres, Redis
+# backend/dist is gitignored, so it doesn't exist in a fresh checkout. It must exist before
+# docker compose mounts it into the client build container, or the build can't write to it.
+backend/dist:
+	mkdir -p backend/dist
+
+up: backend/dist ## Build the React client into backend/dist, then run web (Django, serving API + client), Postgres, Redis
 	docker compose up
 
 down: ## Stop and remove all containers (the database volume is kept)
 	docker compose down --remove-orphans
 
-build-client: ## Build the React client into django/dist (served by Django at /)
+build-client: backend/dist ## Build the React client into backend/dist (served by Django at /)
 	docker compose run --rm --no-deps app yarn build
 
 sh: ## Open a shell with all dependencies

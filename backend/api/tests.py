@@ -60,8 +60,17 @@ class AuthTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, {
             'id': self.user.pk, 'username': 'alice', 'email': 'alice@example.com',
-            'first_name': '', 'last_name': '',
+            'first_name': '', 'last_name': '', 'is_staff': False,
         })
+
+    def test_me_reports_staff_status(self):
+        self.user.is_staff = True
+        self.user.save()
+        self.login()
+        self.assertIs(self.client.get('/auth/me/').data['is_staff'], True)
+
+    def test_login_response_includes_staff_status(self):
+        self.assertIs(self.login().data['is_staff'], False)
 
     def test_me_without_cookie_returns_401(self):
         self.assertEqual(self.client.get('/auth/me/').status_code, 401)

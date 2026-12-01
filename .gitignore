@@ -16,7 +16,7 @@ venv/
 node_modules/
 
 # Compiled React client (built by `make up` / `make build-client`)
-django/dist/
+backend/dist/
 
 # Editors
 .idea/

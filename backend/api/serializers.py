@@ -9,7 +9,14 @@ class LoginSerializer(serializers.Serializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    """
+    The logged-in user, as returned by /auth/login/ and /auth/me/.
+
+    `is_staff` tells the client whether this is a staff user (can use the Django admin) or a
+    normal user. It's for display only; the server still checks permissions on every request.
+    """
+
     class Meta:
         model = User
-        fields = ('id', 'username', 'email', 'first_name', 'last_name')
+        fields = ('id', 'username', 'email', 'first_name', 'last_name', 'is_staff')
         read_only_fields = fields

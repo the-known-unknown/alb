@@ -3,12 +3,12 @@ services:
   web:
     image: web:local
     build:
-      context: ./django
+      context: ./backend
       dockerfile: Dockerfile
     hostname: web
     command: python manage.py runserver 0.0.0.0:8000
     volumes:
-      - ./django:/app
+      - ./backend:/app
     ports:
       - "8000:8000"
     depends_on:
@@ -36,7 +36,7 @@ services:
       image: redis:7-alpine3.18
       hostname: redis
 
-  # React app build: compiles the client into django/dist, then exits.
+  # React app build: compiles the client into backend/dist, then exits.
   app:
     image: app:local
     build:
@@ -46,7 +46,7 @@ services:
     volumes:
       - ./client:/app/
       - /app/node_modules
-      - ./django/dist:/app/dist
+      - ./backend/dist:/app/dist
 
 volumes:
     postgres_data:
