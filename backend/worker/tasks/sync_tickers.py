@@ -1,9 +1,13 @@
 """
 Ticker sync: get the exchange's ticker list, upsert it into Security, and mark tickers that
-are no longer listed as inactive. No prices.
+are no longer listed as inactive. Then, with the table final, fetch prices once for every
+active security, so each has a price even before anyone watches it.
 
-One billed API call (`/tickers/`) per run. Only rows that actually change are written, so
-`updated_at` moves only for real changes. Everything is written in one transaction.
+Billed API calls per run: one `/tickers/` call, plus one `/prices/` call per 500 active
+tickers (plus retries, see `worker.prices`). Only rows that actually change are written, so
+`updated_at` moves only for real changes. The ticker changes are written in one transaction,
+committed before prices are fetched. If the price fetch fails, the error is logged and the
+ticker changes are kept; the next sync or price refresh fills prices in.
 """
 import logging
 
@@ -12,7 +16,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from db.models import Security
-from utils.alb_client import AlbertClient, AlbertResponseError
+from utils.alb_client import AlbertApiError, AlbertClient, AlbertResponseError
+from worker.prices import update_prices
 
 logger = logging.getLogger(__name__)
 
@@ -55,3 +60,12 @@ def sync_tickers(exchange, client=None):
 
     logger.info('[%s] sync_tickers: %d listed, %d new, %d updated, %d delisted',
                 exchange.code, len(listed), len(new), len(changed), len(delisted))
+
+    active = Security.objects.filter(exchange=exchange.code, is_active=True) \
+        .order_by('ticker').values_list('ticker', flat=True)
+    try:
+        fetched, price_changes = update_prices(exchange, active, client)
+    except AlbertApiError as exc:
+        logger.error('[%s] sync_tickers: price fetch failed, ticker changes kept: %s', exchange.code, exc)
+        return
+    logger.info('[%s] sync_tickers: prices: %d fetched, %d changed', exchange.code, fetched, price_changes)

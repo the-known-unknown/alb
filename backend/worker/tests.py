@@ -5,8 +5,14 @@ from unittest import TestCase, mock
 from django.test import TestCase as DBTestCase
 
 from db.models import Security
-from utils.alb_client import AlbertApiError, AlbertUnavailableError
-from worker import runner
+from utils.alb_client import (
+    AlbertApiError,
+    AlbertAuthError,
+    AlbertInvalidTickerError,
+    AlbertResponseError,
+    AlbertUnavailableError,
+)
+from worker import prices, runner
 from worker.exchanges import EXCHANGES, Exchange, get_exchange
 from worker.tasks import sync_tickers
 
@@ -125,17 +131,24 @@ class RunTests(TestCase):
         self.assertIn('[test] boom failed', logs.output[0])
 
 
+def fake_client(tickers=None, prices=None, batch_size=500):
+    """A mocked Albert client: no billed API calls. get_prices answers from `prices`."""
+    client = mock.Mock(batch_size=batch_size)
+    client.get_tickers.return_value = tickers or {}
+    prices = prices or {}
+    client.get_prices.side_effect = lambda symbols: {s: prices.get(s) for s in symbols if s in prices}
+    return client
+
+
 class SyncTickersTests(DBTestCase):
-    """The Albert client is mocked: no billed API calls."""
+    """Ticker step of the sync. The Albert client is mocked: no billed API calls."""
 
     def sync(self, tickers):
-        client = mock.Mock()
-        client.get_tickers.return_value = tickers
+        client = fake_client(tickers)
         with self.assertLogs('worker', level='INFO') as logs:
             sync_tickers(EXCHANGE, client=client)
         client.get_tickers.assert_called_once_with()
-        client.get_prices.assert_not_called()
-        return logs.output[-1]
+        return next(line for line in logs.output if 'listed' in line)
 
     def rows(self):
         return {s.ticker: (s.name, s.is_active) for s in Security.objects.filter(exchange='test')}
@@ -214,3 +227,115 @@ class SyncTickersTests(DBTestCase):
                 self.assertRaises(RuntimeError):
             sync_tickers(EXCHANGE, client=client)
         self.assertEqual(self.rows(), {'WBD': ('Warner', True)})
+
+
+class SyncTickersPriceStepTests(DBTestCase):
+    """Price step of the sync: runs after the ticker table is final. Mocked client."""
+
+    def test_fetches_prices_once_for_all_active_tickers_after_the_ticker_step(self):
+        Security.objects.create(exchange='test', ticker='WBD', name='Warner')  # delisted by this sync
+        Security.objects.create(exchange='test', ticker='OLD', name='Old', is_active=False)
+        client = fake_client({'AAPL': 'Apple', 'GOOG': 'Alphabet'},
+                             {'AAPL': Decimal('352.16'), 'GOOG': Decimal('193.62')})
+
+        with self.assertLogs('worker', level='INFO') as logs:
+            sync_tickers(EXCHANGE, client=client)
+
+        client.get_prices.assert_called_once_with(['AAPL', 'GOOG'])  # active only, new ones included
+        self.assertEqual(Security.objects.get(ticker='AAPL').last_price, Decimal('352.16'))
+        self.assertIn('[test] sync_tickers: prices: 2 fetched, 2 changed', logs.output[-1])
+
+    def test_price_failure_is_logged_and_ticker_changes_are_kept(self):
+        client = fake_client({'AAPL': 'Apple'})
+        client.get_prices.side_effect = AlbertAuthError('bad key')
+
+        with self.assertLogs('worker', level='INFO') as logs:
+            sync_tickers(EXCHANGE, client=client)  # doesn't raise
+
+        self.assertTrue(Security.objects.filter(exchange='test', ticker='AAPL', is_active=True).exists())
+        self.assertIn('[test] sync_tickers: price fetch failed, ticker changes kept: bad key', logs.output[-1])
+
+    def test_ticker_failure_skips_the_price_step(self):
+        client = fake_client()  # empty /tickers/ response
+        with self.assertRaises(AlbertApiError):
+            sync_tickers(EXCHANGE, client=client)
+        client.get_prices.assert_not_called()
+
+
+@mock.patch.object(prices.time, 'sleep')
+class UpdatePricesTests(DBTestCase):
+    """The shared price saver. Mocked client; sleep patched out."""
+
+    def setUp(self):
+        self.aapl = Security.objects.create(exchange='test', ticker='AAPL', name='Apple',
+                                            last_price=Decimal('352.16'))
+        self.goog = Security.objects.create(exchange='test', ticker='GOOG', name='Alphabet',
+                                            last_price=Decimal('193.62'))
+        self.atvi = Security.objects.create(exchange='test', ticker='ATVI', name='Activision',
+                                            last_price=Decimal('80.0000'))
+
+    def price(self, security):
+        return Security.objects.get(pk=security.pk).last_price
+
+    def test_writes_only_changed_prices_and_null_clears(self, sleep):
+        client = fake_client(prices={'AAPL': Decimal('352.16'), 'GOOG': Decimal('200.5'), 'ATVI': None})
+        self.assertEqual(prices.update_prices(EXCHANGE, ['AAPL', 'GOOG', 'ATVI'], client), (3, 2))
+
+        self.assertEqual(Security.objects.get(pk=self.aapl.pk).updated_at, self.aapl.updated_at)
+        self.assertGreater(Security.objects.get(pk=self.goog.pk).updated_at, self.goog.updated_at)
+        self.assertEqual(self.price(self.goog), Decimal('200.5'))
+        self.assertIsNone(self.price(self.atvi))
+
+    def test_rounds_to_four_places_before_comparing(self, sleep):
+        client = fake_client(prices={'AAPL': Decimal('352.160049')})
+        self.assertEqual(prices.update_prices(EXCHANGE, ['AAPL'], client), (1, 0))
+
+    def test_only_touches_its_own_exchange(self, sleep):
+        other = Security.objects.create(exchange='other', ticker='AAPL', name='Apple', last_price=Decimal('1'))
+        prices.update_prices(EXCHANGE, ['AAPL'], fake_client(prices={'AAPL': Decimal('9')}))
+        self.assertEqual(self.price(other), Decimal('1'))
+
+    def test_no_tickers_makes_no_call(self, sleep):
+        client = fake_client()
+        self.assertEqual(prices.update_prices(EXCHANGE, [], client), (0, 0))
+        client.get_prices.assert_not_called()
+
+    def test_one_call_per_batch_each_saved_as_it_arrives(self, sleep):
+        client = fake_client(prices={'AAPL': Decimal('1'), 'ATVI': Decimal('2'), 'GOOG': Decimal('3')},
+                             batch_size=2)
+        good = client.get_prices.side_effect
+        client.get_prices.side_effect = [good(['AAPL', 'ATVI']), AlbertAuthError('bad key')]
+
+        with self.assertRaises(AlbertAuthError):
+            prices.update_prices(EXCHANGE, ['AAPL', 'ATVI', 'GOOG'], client)
+
+        self.assertEqual(client.get_prices.call_args_list, [mock.call(['AAPL', 'ATVI']), mock.call(['GOOG'])])
+        self.assertEqual(self.price(self.aapl), Decimal('1'))  # first batch kept
+        self.assertEqual(self.price(self.goog), Decimal('193.62'))
+
+    def test_retries_temporary_failures_then_succeeds(self, sleep):
+        client = fake_client()
+        client.get_prices.side_effect = [AlbertUnavailableError('timeout'), {'AAPL': Decimal('400')}]
+        with self.assertLogs('worker', level='WARNING') as logs:
+            self.assertEqual(prices.update_prices(EXCHANGE, ['AAPL'], client), (1, 1))
+        self.assertEqual(client.get_prices.call_count, 2)
+        self.assertIn('price fetch failed (attempt 1 of 3), retrying in 1s: timeout', logs.output[0])
+        sleep.assert_called_once_with(prices.RETRY_WAIT_SECONDS)
+
+    def test_gives_up_after_the_last_attempt(self, sleep):
+        client = fake_client()
+        client.get_prices.side_effect = AlbertUnavailableError('down')
+        with self.assertLogs('worker', level='WARNING'), self.assertRaises(AlbertUnavailableError):
+            prices.update_prices(EXCHANGE, ['AAPL'], client)
+        self.assertEqual(client.get_prices.call_count, prices.RETRY_ATTEMPTS)
+        self.assertEqual(sleep.call_count, prices.RETRY_ATTEMPTS - 1)
+        self.assertEqual(self.price(self.aapl), Decimal('352.16'))
+
+    def test_does_not_retry_errors_that_wont_go_away(self, sleep):
+        for error in (AlbertAuthError('bad key'), AlbertInvalidTickerError('unknown'), AlbertResponseError('junk')):
+            client = fake_client()
+            client.get_prices.side_effect = error
+            with self.assertRaises(type(error)):
+                prices.update_prices(EXCHANGE, ['AAPL'], client)
+            self.assertEqual(client.get_prices.call_count, 1)
+        sleep.assert_not_called()

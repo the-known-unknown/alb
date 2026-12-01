@@ -95,3 +95,10 @@ Feature progression for the Albert stock watchlist case study.
 - A stock that someone watches can't be deleted. A user with a watchlist can't be deleted from the admin either; it shows what's in the way.
 - The table is set up to stay fast with millions of users: looking up one user's list, or which stocks anyone is watching, doesn't get slower as it grows.
 - The admin has a page to browse watchlists, search by user or ticker, and filter by exchange.
+
+## 10 - Ticker sync also fetches prices
+- After the list of stocks is saved, the sync now asks Albert for the price of every listed stock once, so every stock has a price even before anyone watches it. That's 1 more call per sync, so 2 calls each time it runs.
+- Only prices that actually changed are saved. If Albert has no price for a stock, its price is cleared.
+- If getting prices fails, the error is logged and the new list of stocks is still kept. The next sync tries again.
+- Saving prices is one shared piece of code, so the every-5-seconds price refresh will use the same thing.
+- If a price request fails in a way that might be temporary (timeout, Albert down), it tries again up to 2 more times, 1 second apart. Each try costs a call. Errors that won't fix themselves, like a bad key, aren't retried.
