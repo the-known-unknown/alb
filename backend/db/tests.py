@@ -4,9 +4,12 @@ from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth.models import Group, User
 from django.contrib.contenttypes.models import ContentType
 from django.core.management import CommandError, call_command
+from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 from django.test import TestCase
 
 from db.admin.user import UserAdminChangeForm, UserAdminCreationForm
+from db.models import Security, WatchlistItem
 
 
 class RandomPasswordTests(TestCase):
@@ -274,3 +277,64 @@ class UserAdminPageTests(TestCase):
         request = RequestFactory().get('/admin/db/security/')
         request.user = self.admin_user
         self.assertIn('delete_selected', admin.site._registry[Security].get_actions(request))
+
+
+class WatchlistItemTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('judy', email='judy@example.com')
+        self.aapl = Security.objects.create(ticker='AAPL', name='Apple')
+
+    def test_user_can_watch_many_securities(self):
+        goog = Security.objects.create(ticker='GOOG', name='Alphabet')
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        WatchlistItem.objects.create(user=self.user, security=goog)
+        self.assertEqual([i.security.ticker for i in self.user.watchlist_items.all()], ['AAPL', 'GOOG'])
+
+    def test_same_security_only_once_per_user(self):
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            WatchlistItem.objects.create(user=self.user, security=self.aapl)
+
+    def test_same_ticker_on_another_exchange_is_a_different_security(self):
+        other = Security.objects.create(ticker='AAPL', name='Apple', exchange='other')
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        WatchlistItem.objects.create(user=self.user, security=other)
+        self.assertEqual(self.user.watchlist_items.count(), 2)
+
+    def test_different_users_can_watch_the_same_security(self):
+        bob = User.objects.create_user('bob', email='bob@example.com')
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        WatchlistItem.objects.create(user=bob, security=self.aapl)
+        self.assertEqual(self.aapl.watchlist_items.count(), 2)
+
+    def test_delisted_security_can_be_watched(self):
+        self.aapl.is_active = False
+        self.aapl.save()
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        self.assertEqual(self.user.watchlist_items.count(), 1)
+
+    def test_watched_security_cannot_be_deleted(self):
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        with self.assertRaises(ProtectedError):
+            self.aapl.delete()
+
+    def test_items_go_with_their_user(self):
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        self.user.delete()
+        self.assertFalse(WatchlistItem.objects.exists())
+
+    def test_admin_blocks_deleting_a_user_with_a_watchlist(self):
+        admin_user = User.objects.create_superuser('admin', email='admin@example.com', password='admin-pass')
+        self.client.force_login(admin_user)
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        page = self.client.get(f'/admin/auth/user/{self.user.pk}/delete/')
+        self.assertContains(page, 'Cannot delete user')
+        self.assertContains(page, '1 watchlist item referencing')
+
+    def test_admin_list_page(self):
+        admin_user = User.objects.create_superuser('admin', email='admin@example.com', password='admin-pass')
+        self.client.force_login(admin_user)
+        WatchlistItem.objects.create(user=self.user, security=self.aapl)
+        page = self.client.get('/admin/db/watchlistitem/?q=AAPL')
+        self.assertContains(page, 'judy')
+        self.assertContains(page, 'AAPL')

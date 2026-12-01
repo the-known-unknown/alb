@@ -7,4 +7,4 @@ Django auto-imports this package at startup; importing each module here register
 
 https://docs.djangoproject.com/en/4.2/ref/contrib/admin/
 """
-from db.admin import security, user  # noqa: F401
+from db.admin import security, user, watchlist_item  # noqa: F401

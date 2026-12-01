@@ -11,7 +11,9 @@ Django migration files and apply them to the database.
 https://docs.djangoproject.com/en/4.2/topics/db/models/#organizing-models-in-a-package
 """
 from db.models.security import Security
+from db.models.watchlist_item import WatchlistItem
 
 __all__ = [
     'Security',
+    'WatchlistItem',
 ]

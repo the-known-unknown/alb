@@ -86,3 +86,12 @@ Feature progression for the Albert stock watchlist case study.
 - Everything is saved in one go: if anything fails partway, nothing is saved, and the next sync tries again.
 - If Albert ever sends back an empty list, the sync stops instead of switching off every stock.
 - Each run prints a short summary, like `99 listed, 0 new, 0 updated, 0 delisted`.
+
+## 9 - Watchlist table
+- A new table (`WatchlistItem`) holds each user's watchlist: one row for each stock a user watches.
+- A user can watch as many stocks as they like, but each stock only once.
+- The same ticker on a different exchange counts as a different stock, so it can be watched separately.
+- Delisted stocks can stay on a watchlist. Whether to show them is up to the API.
+- A stock that someone watches can't be deleted. A user with a watchlist can't be deleted from the admin either; it shows what's in the way.
+- The table is set up to stay fast with millions of users: looking up one user's list, or which stocks anyone is watching, doesn't get slower as it grows.
+- The admin has a page to browse watchlists, search by user or ticker, and filter by exchange.
