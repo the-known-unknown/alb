@@ -62,3 +62,17 @@ Feature progression for the Albert stock watchlist case study.
   - It splits very long lists into a few calls, because a single request can only be so long.
 - The admin can now browse stocks, search them, and filter by exchange or listed status.
 - `make test` runs all the tests in one go. The tests use a throwaway database and never call the real API, so they cost nothing.
+
+## 7 - Background worker (one per exchange)
+- A background worker now runs in its own container. It's the only part of the system that talks to the stock API.
+- Each exchange gets its own worker, because each exchange has its own trading hours. Today there's one: `casestudy-exch-worker`, for the `casestudy` exchange (open 9:00 to 16:30, New York time). Adding an exchange means adding its hours to a list and starting another worker.
+- The worker has two jobs:
+  - Sync tickers: when the worker starts, at market open and at market close, it gets the list of stocks, saves it, and switches off any stock that's been delisted.
+  - Refresh prices: every 5 seconds, it updates the prices of stocks that are on someone's watchlist.
+- Only one job runs at a time, so they never step on each other.
+- Refreshing prices can run in one of two modes:
+  - `all`: refresh around the clock (the default, so a reviewer can see it working at any hour).
+  - `trading_hours`: only while the market is open. Outside those hours the worker still checks every 5 seconds, but only prints "refresh_prices halted outside trading hours, please switch worker mode to 'all'" and makes no API calls, which saves money overnight.
+- Switch modes with `make worker-all` or `make worker-trading-hours`. `make worker-logs` shows what the worker is doing.
+- The two jobs are placeholders for now: they print a message so the timing can be checked, and will do the real work next.
+- If a job fails, the worker logs the error and keeps going. Stopping the container lets it finish cleanly.

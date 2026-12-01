@@ -1,146 +1,119 @@
-"""
-Tests for the worker skeleton: the schedule rules and the loop's ordering and timing.
-Fake clocks and stub jobs, so nothing sleeps for real and nothing calls the API.
-"""
 from datetime import datetime, time, timedelta, timezone
 from unittest import TestCase, mock
 
 from worker import runner
-from worker.schedule import Schedule, parse_times
+from worker.exchanges import EXCHANGES, Exchange, get_exchange
 
-UTC = timezone.utc
-
-
-def at(hour, minute=0, day=1):
-    """An aware datetime: <hour>:<minute> New York time on 2026-12-<day> (NY is UTC-5 in December)."""
-    return datetime(2026, 12, day, hour, minute, tzinfo=UTC) + timedelta(hours=5)
+EXCHANGE = Exchange(code='test', timezone='America/New_York', opens=time(9, 0), closes=time(16, 30))
 
 
-class ScheduleTests(TestCase):
-    def test_due_at_startup(self):
-        self.assertEqual(Schedule().sync_due(at(10)), 'startup')
-
-    def test_due_after_interval(self):
-        s = Schedule(interval=timedelta(hours=1))
-        s.mark_synced(at(10))
-        self.assertIsNone(s.sync_due(at(10, 59)))
-        self.assertEqual(s.sync_due(at(11)), 'interval')
-
-    def test_no_interval(self):
-        s = Schedule(interval=None)
-        s.mark_synced(at(10))
-        self.assertIsNone(s.sync_due(at(23)))
-
-    def test_due_after_daily_time_passes(self):
-        s = Schedule(interval=None, daily_at=[time(16, 15)])
-        s.mark_synced(at(16, 0))
-        self.assertIsNone(s.sync_due(at(16, 14)))
-        self.assertEqual(s.sync_due(at(16, 15)), 'daily 16:15')
-        s.mark_synced(at(16, 15))
-        self.assertIsNone(s.sync_due(at(16, 20)))  # only once per day
-
-    def test_daily_time_missed_while_down_runs_on_next_check(self):
-        s = Schedule(interval=None, daily_at=[time(16, 15)])
-        s.mark_synced(at(15, 0))
-        self.assertEqual(s.sync_due(at(9, 0, day=2)), 'daily 16:15')
-
-    def test_daily_time_uses_configured_timezone(self):
-        s = Schedule(interval=None, daily_at=[time(16, 15)], tz='America/New_York')
-        s.mark_synced(datetime(2026, 12, 1, 21, 0, tzinfo=UTC))   # 16:00 New York
-        self.assertIsNone(s.sync_due(datetime(2026, 12, 1, 21, 14, tzinfo=UTC)))
-        self.assertEqual(s.sync_due(datetime(2026, 12, 1, 21, 15, tzinfo=UTC)), 'daily 16:15')
-
-    def test_parse_times(self):
-        self.assertEqual(parse_times('16:15, 09:00'), (time(16, 15), time(9, 0)))
-        self.assertEqual(parse_times(''), ())
+def ny(hour, minute=0):
+    """<hour>:<minute> New York time on 2026-12-01 (New York is UTC-5 in December)."""
+    return datetime(2026, 12, 1, hour, minute, tzinfo=timezone.utc) + timedelta(hours=5)
 
 
-class FakeClock:
-    """Monotonic clock that only moves when jobs 'work' or the loop 'sleeps'."""
+class ExchangeTests(TestCase):
+    def test_casestudy_hours(self):
+        casestudy = get_exchange('casestudy')
+        self.assertEqual((casestudy.opens, casestudy.closes), (time(9, 0), time(16, 30)))
+        self.assertEqual(casestudy.timezone, 'America/New_York')
 
-    def __init__(self):
-        self.t = 0.0
+    def test_unknown_exchange(self):
+        with self.assertRaises(ValueError):
+            get_exchange('nope')
 
-    def __call__(self):
-        return self.t
+    def test_codes_match_keys(self):
+        for code, exchange in EXCHANGES.items():
+            self.assertEqual(code, exchange.code)
 
-
-class FakeStop:
-    """Stands in for threading.Event: wait() advances the fake clock instead of sleeping."""
-
-    def __init__(self, clock):
-        self.clock = clock
-        self.waits = []
-
-    def is_set(self):
-        return False
-
-    def wait(self, seconds):
-        self.waits.append(round(seconds, 3))
-        self.clock.t += seconds
+    def test_is_open_between_open_and_close_local_time(self):
+        self.assertFalse(EXCHANGE.is_open(ny(8, 59)))
+        self.assertTrue(EXCHANGE.is_open(ny(9, 0)))
+        self.assertTrue(EXCHANGE.is_open(ny(16, 29)))
+        self.assertFalse(EXCHANGE.is_open(ny(16, 30)))
+        self.assertFalse(EXCHANGE.is_open(ny(23, 0)))
 
 
-class RunnerTests(TestCase):
-    def run_loop(self, sync_seconds=1.0, refresh_seconds=0.4, ticks=4, tick=5.0, sync_every=None):
-        clock = FakeClock()
-        calls = []
+class SchedulerTests(TestCase):
+    @staticmethod
+    def name(job):
+        """The scheduled function's name: refresh_tick, or the task run_job wraps (sync_tickers)."""
+        func = job.job_func.func
+        return job.job_func.args[0].__name__ if func is runner.run_job else func.__name__
 
-        def fake_sync():
-            calls.append(('sync', round(clock.t, 3)))
-            clock.t += sync_seconds
+    def jobs(self):
+        return {(self.name(job), job.interval, job.unit, str(job.at_time))
+                for job in runner.build_scheduler(EXCHANGE, tick_seconds=5).jobs}
 
-        def fake_refresh():
-            calls.append(('refresh', round(clock.t, 3)))
-            clock.t += refresh_seconds
+    def test_refresh_every_tick_and_sync_at_open_and_close(self):
+        self.assertEqual(self.jobs(), {
+            ('refresh_tick', 5, 'seconds', 'None'),
+            ('sync_tickers', 1, 'days', '09:00:00'),
+            ('sync_tickers', 1, 'days', '16:30:00'),
+        })
 
-        fake_sync.__name__, fake_refresh.__name__ = 'sync_tickers', 'refresh_prices'
-        schedule = Schedule(interval=timedelta(seconds=sync_every) if sync_every else None)
-        stop = FakeStop(clock)
-        wall = lambda: datetime(2026, 12, 1, tzinfo=UTC) + timedelta(seconds=clock.t)
-        with mock.patch.object(runner.tasks, 'sync_tickers', fake_sync), \
-                mock.patch.object(runner.tasks, 'refresh_prices', fake_refresh), \
+    def test_refresh_job_carries_the_mode(self):
+        scheduler = runner.build_scheduler(EXCHANGE, refresh_mode=runner.REFRESH_TRADING_HOURS)
+        refresh = next(j for j in scheduler.jobs if j.unit == 'seconds')
+        self.assertEqual(refresh.job_func.args, (EXCHANGE, runner.REFRESH_TRADING_HOURS))
+
+    def test_sync_times_use_exchange_timezone(self):
+        daily = [j for j in runner.build_scheduler(EXCHANGE).jobs if j.unit == 'days']
+        self.assertEqual({str(j.at_time_zone) for j in daily}, {'America/New_York'})
+
+    def test_rejects_unknown_refresh_mode(self):
+        with self.assertRaises(ValueError):
+            runner.build_scheduler(EXCHANGE, refresh_mode='sometimes')
+
+
+class RefreshModeTests(TestCase):
+    def tick(self, mode, now):
+        refresh = mock.Mock(__name__='refresh_prices')
+        with mock.patch.object(runner.tasks, 'refresh_prices', refresh), \
                 self.assertLogs('worker', level='INFO') as logs:
-            runner.run(schedule, tick=tick, stop=stop, max_ticks=ticks, clock=clock, now=wall)
-        return calls, stop.waits, logs.output
+            runner.refresh_tick(EXCHANGE, mode, now=now)
+            runner.logger.info('-')  # assertLogs needs at least one record
+        return refresh, logs.output
 
-    def test_sync_runs_first_then_refresh_every_tick(self):
-        calls, _, _ = self.run_loop(ticks=3)
-        self.assertEqual([name for name, _ in calls], ['sync', 'refresh', 'refresh', 'refresh'])
+    def test_all_mode_refreshes_any_time(self):
+        for now in (ny(3), ny(12), ny(22)):
+            refresh, _ = self.tick(runner.REFRESH_ALL, now)
+            refresh.assert_called_once_with(EXCHANGE)
 
-    def test_ticks_start_on_a_fixed_beat(self):
-        calls, waits, _ = self.run_loop(ticks=4)
-        refresh_starts = [t for name, t in calls if name == 'refresh']
-        # Tick 1 refreshes after the 1s sync; later ticks start exactly every 5s.
-        self.assertEqual(refresh_starts, [1.0, 5.0, 10.0, 15.0])
-        self.assertEqual(waits, [3.6, 4.6, 4.6])  # sleep only for what's left of each tick
+    def test_trading_hours_mode_refreshes_while_open(self):
+        refresh, logs = self.tick(runner.REFRESH_TRADING_HOURS, ny(12))
+        refresh.assert_called_once_with(EXCHANGE)
+        self.assertFalse(any('halted' in line for line in logs))
 
-    def test_interval_sync_runs_on_the_first_tick_after_it_becomes_due(self):
-        # The interval counts from when the last sync finished (t=1s, after the 1s sync), so a
-        # 10s interval is due at t=11s and runs on the next tick, at t=15s.
-        calls, _, _ = self.run_loop(ticks=4, sync_every=10)
-        syncs = [t for name, t in calls if name == 'sync']
-        self.assertEqual(syncs, [0.0, 15.0])
+    def test_trading_hours_mode_halts_and_logs_while_closed(self):
+        for now in (ny(8, 59), ny(16, 30), ny(23)):
+            refresh, logs = self.tick(runner.REFRESH_TRADING_HOURS, now)
+            refresh.assert_not_called()
+            self.assertIn(
+                "[test] refresh_prices halted outside trading hours, please switch worker mode to 'all'",
+                logs[0],
+            )
 
-    def test_overrun_starts_next_tick_immediately_and_is_logged(self):
-        _, waits, logs = self.run_loop(refresh_seconds=6.0, ticks=3)
-        self.assertEqual(waits, [0.0, 0.0])
-        self.assertTrue(any('overran' in line for line in logs))
 
-    def test_job_failure_is_logged_and_loop_continues(self):
-        clock = FakeClock()
-        refreshes = []
+class RunTests(TestCase):
+    def test_syncs_at_startup_then_runs_scheduled_jobs_until_stopped(self):
+        calls = []
+        stop = mock.Mock()
+        stop.is_set.side_effect = [False, False, True]  # two loop passes, then stop
+        scheduler = mock.Mock(jobs=[], idle_seconds=0.5)
+        scheduler.run_pending.side_effect = lambda: calls.append('run_pending')
 
-        def boom():
+        with mock.patch.object(runner, 'build_scheduler', return_value=scheduler), \
+                mock.patch.object(runner.tasks, 'sync_tickers', lambda ex: calls.append('sync')):
+            runner.run(EXCHANGE, stop=stop)
+
+        self.assertEqual(calls, ['sync', 'run_pending', 'run_pending'])
+        self.assertEqual(stop.wait.call_args_list, [mock.call(0.5)] * 2)
+
+    def test_failed_job_is_logged_not_raised(self):
+        def boom(exchange):
             raise RuntimeError('API down')
 
-        def fake_refresh():
-            refreshes.append(clock.t)
-
-        boom.__name__, fake_refresh.__name__ = 'sync_tickers', 'refresh_prices'
-        with mock.patch.object(runner.tasks, 'sync_tickers', boom), \
-                mock.patch.object(runner.tasks, 'refresh_prices', fake_refresh), \
-                self.assertLogs('worker', level='ERROR') as logs:
-            runner.run(Schedule(interval=None), tick=5, stop=FakeStop(clock), max_ticks=2,
-                       clock=clock, now=lambda: datetime(2026, 12, 1, tzinfo=UTC))
-        self.assertEqual(len(refreshes), 2)
-        self.assertIn('sync_tickers failed', logs.output[0])
+        with self.assertLogs('worker', level='ERROR') as logs:
+            runner.run_job(boom, EXCHANGE)
+        self.assertIn('[test] boom failed', logs.output[0])

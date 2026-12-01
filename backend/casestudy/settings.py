@@ -179,11 +179,12 @@ JWT_COOKIE_NAME = 'access_token'
 JWT_COOKIE_SECURE = not DEBUG
 JWT_COOKIE_SAMESITE = 'Lax'
 
-# Background worker (backend/worker). See `python manage.py run_worker --help`.
-WORKER_TICK_SECONDS = 5.0                 # price refresh every 5s
-WORKER_SYNC_INTERVAL_SECONDS = 60 * 60    # ticker sync every hour (plus at startup)
-WORKER_SYNC_DAILY_AT = '16:15'            # and after market close (comma-separated)
-WORKER_TIMEZONE = 'America/New_York'      # for WORKER_SYNC_DAILY_AT
+# Background worker (backend/worker). Exchange hours live in worker/exchanges.py.
+WORKER_TICK_SECONDS = 5                   # refresh prices every 5s
+# 'all': refresh prices around the clock (makes API calls at night too).
+# 'trading_hours': only while the exchange is open; otherwise each tick just logs that it's halted.
+# Override per run with `run_worker --refresh-mode ...`.
+WORKER_REFRESH_MODE = 'all'
 
 # Logs go to stdout, so `docker compose logs` shows them.
 LOGGING = {

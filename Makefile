@@ -10,11 +10,14 @@ backend/dist:
 up: backend/dist ## Build the React client into backend/dist, then run web (Django, serving API + client), the worker, Postgres, Redis
 	docker compose up
 
-worker-logs: ## Follow the background worker's logs
-	docker compose logs -f worker
+worker-logs: ## Follow the casestudy exchange worker's logs
+	docker compose logs -f casestudy-exch-worker
 
-worker-once: ## Run the worker in the foreground for a few fast ticks (timing check; stubs make no API calls)
-	docker compose run --rm -T --no-deps worker python manage.py run_worker --tick 2 --max-ticks 6
+worker-all: ## Restart the worker refreshing prices around the clock (refresh mode 'all')
+	REFRESH_MODE=all docker compose up -d --no-deps casestudy-exch-worker
+
+worker-trading-hours: ## Restart the worker refreshing prices only while the exchange is open
+	REFRESH_MODE=trading_hours docker compose up -d --no-deps casestudy-exch-worker
 
 down: ## Stop and remove all containers (the database volume is kept)
 	docker compose down --remove-orphans

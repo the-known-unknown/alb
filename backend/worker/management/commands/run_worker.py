@@ -1,47 +1,37 @@
 """
-Start the background worker.
+Start the worker for one exchange:
 
-    python manage.py run_worker                       # defaults from settings
-    python manage.py run_worker --tick 1 --max-ticks 10   # quick timing check
+    python manage.py run_worker --exchange casestudy
+    python manage.py run_worker --exchange casestudy --refresh-mode trading_hours
 
-Stops cleanly on Ctrl+C or `docker compose stop` (SIGTERM): the current tick finishes first.
+Refresh mode defaults to settings.WORKER_REFRESH_MODE. Stops cleanly on Ctrl+C or `docker compose stop`.
 """
 import signal
 import threading
-from datetime import timedelta
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
-from worker.runner import run
-from worker.schedule import Schedule, parse_times
+from worker.exchanges import EXCHANGES, get_exchange
+from worker.runner import REFRESH_MODES, run
 
 
 class Command(BaseCommand):
-    help = 'Run the background worker (ticker sync + price refresh loop).'
+    help = 'Run the background worker for one exchange.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--tick', type=float, default=settings.WORKER_TICK_SECONDS,
-                            help='Seconds between price refreshes.')
-        parser.add_argument('--sync-every', type=float, default=settings.WORKER_SYNC_INTERVAL_SECONDS,
-                            help='Seconds between ticker syncs (0 = only at startup and set times).')
-        parser.add_argument('--sync-at', default=settings.WORKER_SYNC_DAILY_AT,
-                            help='Comma-separated times of day for a ticker sync, e.g. "16:15".')
-        parser.add_argument('--max-ticks', type=int, default=None,
-                            help='Stop after this many ticks (for testing).')
+        parser.add_argument('--exchange', required=True, choices=sorted(EXCHANGES))
+        parser.add_argument('--refresh-mode', choices=REFRESH_MODES, default=settings.WORKER_REFRESH_MODE,
+                            help="'all': refresh prices around the clock. "
+                                 "'trading_hours': only while the exchange is open.")
 
-    def handle(self, *args, tick, sync_every, sync_at, max_ticks, **options):
+    def handle(self, *args, exchange, refresh_mode, **options):
+        try:
+            exchange = get_exchange(exchange)
+        except ValueError as exc:
+            raise CommandError(exc)
+
         stop = threading.Event()
-
-        def request_stop(signum, frame):
-            stop.set()
-
-        signal.signal(signal.SIGTERM, request_stop)
-        signal.signal(signal.SIGINT, request_stop)
-
-        schedule = Schedule(
-            interval=timedelta(seconds=sync_every) if sync_every else None,
-            daily_at=parse_times(sync_at),
-            tz=settings.WORKER_TIMEZONE,
-        )
-        run(schedule, tick=tick, stop=stop, max_ticks=max_ticks)
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        signal.signal(signal.SIGINT, lambda *_: stop.set())
+        run(exchange, tick_seconds=settings.WORKER_TICK_SECONDS, refresh_mode=refresh_mode, stop=stop)

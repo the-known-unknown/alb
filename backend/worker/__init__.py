@@ -1,14 +1,10 @@
 """
-Background worker: the only part of the system that calls the Albert stock API.
+Background worker: the only part of the system that calls the stock API. One worker per exchange.
 
-- `tasks.sync_tickers`: fetch all tickers and prices, upsert them, mark missing ones inactive.
-- `tasks.refresh_prices`: fetch prices for active tickers, write only the ones that changed.
-- `schedule.Schedule`: decides when the ticker sync is due (startup, hourly, set times of day).
-- `runner.run`: the loop that runs both, one at a time, on a fixed beat.
+For each exchange (see `exchanges.py`):
+- at startup, and at the exchange's open and close: `sync_tickers` (ticker list only)
+- every 5 seconds: `refresh_prices` (prices for watched tickers)
 
-Started by `python manage.py run_worker` in its own container. Run exactly one copy:
-each copy makes its own billed API calls.
-
-STATUS: skeleton. The tasks are stubs that log and sleep; they make no API calls and
-don't touch the database.
+Started by `python manage.py run_worker --exchange <code>` in its own container
+(`<code>-exch-worker`). Run exactly one copy per exchange.
 """
