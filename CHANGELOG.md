@@ -122,3 +122,13 @@ Feature progression for the Albert stock watchlist case study.
 - The list of exchanges and their settings moved out of the worker into a shared place (`utils/exchanges.py`), so the worker and the API read the same thing.
 - Each exchange now also says which currency its prices are in, and the symbol to show (for example USD and $). If an exchange doesn't say, it's USD and $.
 - Nothing changed for users at this stage. The worker works exactly as before.
+
+## 14 - Search and watchlist API
+- Four new addresses let the app search stocks and manage a watchlist. You have to be logged in to use any of them.
+  - `GET /securities/?q=app` finds stocks whose ticker or name contains what you typed, in any case. It returns up to 20, sorted by ticker, and says which ones are already on your watchlist. Delisted stocks don't show up.
+  - `GET /watchlist/` lists your stocks with their prices, in the order you added them. The app can ask for this every 5 seconds to keep prices fresh.
+  - `POST /watchlist/` adds a stock. Adding one that's already there isn't an error. A stock that doesn't exist, or is delisted, gives "not found".
+  - `DELETE /watchlist/<id>/` removes a stock. Removing one that isn't on your list gives "not found".
+- Delisted stocks you already watch stay saved, but aren't shown.
+- Prices are shown with 2 decimals (like 352.16), along with the currency and its symbol (USD, $). The change in price has a sign, like -1.26.
+- None of these call Albert. Prices come from our database, which the worker keeps up to date, so more users doesn't mean more cost.

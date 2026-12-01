@@ -1,9 +1,13 @@
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import jwt
 from django.conf import settings
 from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
+
+from api.views import securities
+from db.models import Security, WatchlistItem
 
 COOKIE = settings.JWT_COOKIE_NAME
 
@@ -110,3 +114,120 @@ class AuthTests(APITestCase):
 
     def test_old_login_route_is_gone(self):
         self.assertEqual(self.client.post('/login/', {'username': 'alice'}, format='json').status_code, 404)
+
+
+class StocksApiTestCase(APITestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('judy', email='judy@example.com')
+        self.other = User.objects.create_user('bob', email='bob@example.com')
+        self.client.force_authenticate(self.user)
+        self.aapl = Security.objects.create(ticker='AAPL', name='Apple Inc', last_price=Decimal('352.1600'),
+                                            price_change=Decimal('-1.2550'))
+        self.snap = Security.objects.create(ticker='SNAP', name='Snap Inc', last_price=Decimal('0.4619'))
+        self.msft = Security.objects.create(ticker='MSFT', name='Microsoft', last_price=None)
+        self.gone = Security.objects.create(ticker='APPX', name='Delisted Apps', is_active=False)
+
+    def watch(self, security, user=None):
+        return WatchlistItem.objects.create(user=user or self.user, security=security)
+
+
+class SecuritySearchTests(StocksApiTestCase):
+    def search(self, q):
+        return self.client.get('/securities/', {'q': q})
+
+    def test_matches_ticker_or_name_any_case_active_only(self):
+        response = self.search('ap')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([s['ticker'] for s in response.data], ['AAPL', 'SNAP'])  # APPX is delisted
+
+    def test_result_fields_prices_and_currency(self):
+        self.watch(self.aapl)
+        aapl, snap = self.search('ap').data
+        self.assertEqual(aapl, {
+            'id': self.aapl.pk, 'ticker': 'AAPL', 'name': 'Apple Inc', 'exchange': 'casestudy',
+            'currency': 'USD', 'symbol': '$', 'last_price': '352.16', 'price_change': '-1.26',
+            'on_watchlist': True,
+        })
+        self.assertEqual((snap['last_price'], snap['price_change'], snap['on_watchlist']), ('0.46', None, False))
+
+    def test_null_price_stays_null(self):
+        self.assertIsNone(self.search('msft').data[0]['last_price'])
+
+    def test_on_watchlist_is_per_user(self):
+        self.watch(self.aapl, user=self.other)
+        self.assertFalse(self.search('aapl').data[0]['on_watchlist'])
+
+    def test_empty_query_returns_nothing(self):
+        for q in ('', '   '):
+            self.assertEqual(self.search(q).data, [])
+        self.assertEqual(self.client.get('/securities/').data, [])
+
+    def test_results_are_capped(self):
+        Security.objects.bulk_create(Security(ticker=f'Z{i:03}', name='Zed Corp') for i in range(30))
+        self.assertEqual(len(self.search('zed').data), securities.SEARCH_LIMIT)
+
+    def test_requires_login(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.search('ap').status_code, 401)
+
+
+class WatchlistTests(StocksApiTestCase):
+    def test_lists_own_active_items_in_order_added(self):
+        self.watch(self.snap)
+        self.watch(self.aapl)
+        self.watch(self.gone)                   # delisted: kept, not shown
+        self.watch(self.msft, user=self.other)  # someone else's
+
+        response = self.client.get('/watchlist/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([i['security']['ticker'] for i in response.data], ['SNAP', 'AAPL'])
+        self.assertEqual(response.data[1]['security']['last_price'], '352.16')
+        self.assertNotIn('on_watchlist', response.data[1]['security'])
+        self.assertIn('created_at', response.data[1])
+        self.assertTrue(WatchlistItem.objects.filter(user=self.user, security=self.gone).exists())
+
+    def test_add(self):
+        response = self.client.post('/watchlist/', {'security_id': self.aapl.pk}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['security']['ticker'], 'AAPL')
+        self.assertTrue(WatchlistItem.objects.filter(user=self.user, security=self.aapl).exists())
+
+    def test_add_twice_returns_existing_item(self):
+        self.watch(self.aapl)
+        response = self.client.post('/watchlist/', {'security_id': self.aapl.pk}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(WatchlistItem.objects.filter(user=self.user).count(), 1)
+
+    def test_add_unknown_or_delisted_is_404(self):
+        for security_id in (self.gone.pk, 999999):
+            response = self.client.post('/watchlist/', {'security_id': security_id}, format='json')
+            self.assertEqual(response.status_code, 404)
+        self.assertFalse(WatchlistItem.objects.exists())
+
+    def test_add_validates_input(self):
+        for body in ({}, {'security_id': 'abc'}, {'security_id': 0}):
+            self.assertEqual(self.client.post('/watchlist/', body, format='json').status_code, 400)
+
+    def test_remove(self):
+        self.watch(self.aapl)
+        self.watch(self.aapl, user=self.other)
+        response = self.client.delete(f'/watchlist/{self.aapl.pk}/')
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(WatchlistItem.objects.filter(user=self.user).exists())
+        self.assertTrue(WatchlistItem.objects.filter(user=self.other).exists())  # untouched
+
+    def test_remove_when_not_on_watchlist_is_404(self):
+        self.watch(self.aapl, user=self.other)  # only someone else's
+        self.assertEqual(self.client.delete(f'/watchlist/{self.aapl.pk}/').status_code, 404)
+        self.assertTrue(WatchlistItem.objects.filter(user=self.other).exists())
+
+    def test_remove_delisted_item(self):
+        self.watch(self.gone)
+        self.assertEqual(self.client.delete(f'/watchlist/{self.gone.pk}/').status_code, 204)
+
+    def test_requires_login(self):
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get('/watchlist/').status_code, 401)
+        self.assertEqual(self.client.post('/watchlist/', {'security_id': self.aapl.pk}, format='json').status_code, 401)
+        self.assertEqual(self.client.delete(f'/watchlist/{self.aapl.pk}/').status_code, 401)

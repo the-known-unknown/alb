@@ -1,5 +1,12 @@
+from decimal import ROUND_HALF_UP, Decimal
+
 from django.contrib.auth.models import User
 from rest_framework import serializers
+
+from db.models import Security, WatchlistItem
+from utils.exchanges import EXCHANGES
+
+CENTS = Decimal('0.01')
 
 
 class LoginSerializer(serializers.Serializer):
@@ -20,3 +27,60 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = ('id', 'username', 'email', 'first_name', 'last_name', 'is_staff')
         read_only_fields = fields
+
+
+class MoneyField(serializers.Field):
+    """
+    A price as a string with 2 decimals ("352.16", "-1.25"), or null. Prices are stored with
+    4 decimals; strings keep them exact for the client, which only has to display them.
+    """
+
+    def to_representation(self, value):
+        return None if value is None else str(Decimal(value).quantize(CENTS, rounding=ROUND_HALF_UP))
+
+
+class SecuritySerializer(serializers.ModelSerializer):
+    """
+    A security with its latest price and the exchange's currency.
+
+    Pass `watched_ids` (a set of security ids) in the context to include `on_watchlist`.
+    """
+
+    last_price = MoneyField()
+    price_change = MoneyField()
+    currency = serializers.SerializerMethodField()
+    symbol = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Security
+        fields = ('id', 'ticker', 'name', 'exchange', 'currency', 'symbol', 'last_price', 'price_change')
+        read_only_fields = fields
+
+    def get_currency(self, security):
+        exchange = EXCHANGES.get(security.exchange)
+        return exchange.currency if exchange else None
+
+    def get_symbol(self, security):
+        exchange = EXCHANGES.get(security.exchange)
+        return exchange.symbol if exchange else None
+
+    def to_representation(self, security):
+        data = super().to_representation(security)
+        if 'watched_ids' in self.context:
+            data['on_watchlist'] = security.pk in self.context['watched_ids']
+        return data
+
+
+class WatchlistItemSerializer(serializers.ModelSerializer):
+    """A watchlist entry: the security (with price) and when it was added."""
+
+    security = SecuritySerializer(read_only=True)
+
+    class Meta:
+        model = WatchlistItem
+        fields = ('security', 'created_at')
+        read_only_fields = fields
+
+
+class WatchlistAddSerializer(serializers.Serializer):
+    security_id = serializers.IntegerField(min_value=1)
