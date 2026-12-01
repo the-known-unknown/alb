@@ -108,3 +108,12 @@ Feature progression for the Albert stock watchlist case study.
 - It's saved whenever a new price is saved. If the price hasn't moved, the last move is kept until the price changes again.
 - If there's no earlier price to compare with (a brand-new stock, or one that had no price), the change is left empty instead of guessing.
 - The admin's stock list shows the change next to the price.
+
+## 12 - Prices refresh every 5 seconds
+- The worker's "refresh prices" job is no longer a placeholder. Every 5 seconds it gets fresh prices for every stock that's on at least one watchlist.
+- Each stock is asked for once, no matter how many people watch it. So a million users watching Apple still costs one price request, not a million. That's what keeps the API bill flat as users grow.
+- If nobody is watching anything, it makes no call at all.
+- Delisted stocks are skipped.
+- It uses the same shared price saver as the ticker sync: only changed prices are written, the price change is recorded, and temporary failures are retried.
+- If a refresh fails, the error is logged and the next one, 5 seconds later, tries again.
+- Each run prints a short summary, like `5 watched, 2 changed`.

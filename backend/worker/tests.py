@@ -2,9 +2,10 @@ from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from unittest import TestCase, mock
 
+from django.contrib.auth.models import User
 from django.test import TestCase as DBTestCase
 
-from db.models import Security
+from db.models import Security, WatchlistItem
 from utils.alb_client import (
     AlbertApiError,
     AlbertAuthError,
@@ -14,7 +15,7 @@ from utils.alb_client import (
 )
 from worker import prices, runner
 from worker.exchanges import EXCHANGES, Exchange, get_exchange
-from worker.tasks import sync_tickers
+from worker.tasks import refresh_prices, sync_tickers
 
 EXCHANGE = Exchange(code='test', timezone='America/New_York', opens=time(9, 0), closes=time(16, 30))
 
@@ -362,3 +363,58 @@ class UpdatePricesTests(DBTestCase):
                 prices.update_prices(EXCHANGE, ['AAPL'], client)
             self.assertEqual(client.get_prices.call_count, 1)
         sleep.assert_not_called()
+
+
+class RefreshPricesTests(DBTestCase):
+    """The 5-second price refresh. Mocked client: no billed API calls."""
+
+    def setUp(self):
+        self.judy = User.objects.create_user('judy', email='judy@example.com')
+        self.bob = User.objects.create_user('bob', email='bob@example.com')
+        self.aapl = Security.objects.create(exchange='test', ticker='AAPL', name='Apple', last_price=Decimal('1'))
+        self.goog = Security.objects.create(exchange='test', ticker='GOOG', name='Alphabet')
+
+    def watch(self, user, security):
+        WatchlistItem.objects.create(user=user, security=security)
+
+    def refresh(self, prices=None):
+        client = fake_client(prices=prices)
+        with self.assertLogs('worker', level='INFO') as logs:
+            refresh_prices(EXCHANGE, client=client)
+        return client, logs.output[-1]
+
+    def test_fetches_each_watched_ticker_once_and_saves_changes(self):
+        self.watch(self.judy, self.aapl)
+        self.watch(self.bob, self.aapl)
+        self.watch(self.bob, self.goog)
+
+        client, log = self.refresh({'AAPL': Decimal('2'), 'GOOG': Decimal('3')})
+
+        client.get_prices.assert_called_once_with(['AAPL', 'GOOG'])
+        aapl = Security.objects.get(pk=self.aapl.pk)
+        self.assertEqual((aapl.last_price, aapl.price_change), (Decimal('2'), Decimal('1')))
+        self.assertIn('[test] refresh_prices: 2 watched, 2 changed', log)
+
+    def test_skips_unwatched_inactive_and_other_exchange_securities(self):
+        delisted = Security.objects.create(exchange='test', ticker='WBD', name='Warner', is_active=False)
+        elsewhere = Security.objects.create(exchange='other', ticker='MSFT', name='Microsoft')
+        self.watch(self.judy, self.aapl)
+        self.watch(self.judy, delisted)
+        self.watch(self.judy, elsewhere)
+
+        client, _ = self.refresh({'AAPL': Decimal('1')})
+
+        client.get_prices.assert_called_once_with(['AAPL'])
+
+    def test_nothing_watched_makes_no_call(self):
+        client, log = self.refresh()
+        client.get_prices.assert_not_called()
+        self.assertIn('[test] refresh_prices: nothing watched, no API call', log)
+
+    def test_failure_is_raised_for_the_runner_to_log(self):
+        self.watch(self.judy, self.aapl)
+        client = fake_client()
+        client.get_prices.side_effect = AlbertInvalidTickerError('Invalid ticker')
+        with self.assertRaises(AlbertInvalidTickerError):
+            refresh_prices(EXCHANGE, client=client)
+        self.assertEqual(Security.objects.get(pk=self.aapl.pk).last_price, Decimal('1'))
