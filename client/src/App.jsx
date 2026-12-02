@@ -5,7 +5,7 @@ import { useState, useCallback, useMemo, useEffect } from 'react';
 import { User } from "./User.jsx";
 import { Toasts } from './Toasts';
 import { WatchlistProvider } from './WatchlistContext';
-import { WatchlistDebug } from './WatchlistDebug';
+import { Watchlist } from './Watchlist';
 import { LinearLoader } from './LinearLoader';
 import { auth } from './requests';
 
@@ -49,9 +49,10 @@ function App() {
           <User />
         </header>
         {user && (
-          <section>
-            <WatchlistDebug />
-          </section>
+          <main>
+            {/* The add-stock flyout comes in the next step. */}
+            <Watchlist onAddStock={() => {}} />
+          </main>
         )}
         <LinearLoader />
         <Toasts />

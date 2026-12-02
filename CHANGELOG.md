@@ -206,4 +206,11 @@ Feature progression for the Albert stock watchlist case study.
 ## 24 - Loading bar
 - While the page is fetching your watchlist, a thin blue bar (6 pixels tall, the full width of the window) slides along the bottom edge, like Google's loading bars. It goes away as soon as the answer arrives.
 - It only shows while a request is actually happening: not between refreshes, not while paused, and not once an empty watchlist has stopped refreshing.
-- People who've asked their computer for less motion get a single, slower bar.
+
+## 25 - Watchlist table
+- The main screen now shows your watchlist as a table: company, symbol, price, and how much the price has moved today as a percentage.
+- The move shows a green up arrow when the price is up, a red down arrow when it's down, and a grey dash until there's a previous close to compare with.
+- Click Company, Symbol or Price to sort by it. Click the same one again to flip the order. A small arrow shows which column is sorted and which way.
+- The table shows 10 stocks per page. A dropdown at the bottom left switches to 20 or 30. Arrows at the bottom right move between pages, and are greyed out on the first and last page.
+- If your watchlist is empty, you see "Your watchlist is empty" and a button to add a stock instead. The "Add a Stock" button (also above the table) doesn't do anything yet; that comes next.
+- The header and buttons use the blue from the mockups. The temporary testing view is gone.

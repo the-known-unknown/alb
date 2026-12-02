@@ -16,10 +16,11 @@ import { UserContext } from './UserContext';
 import { watchlist } from './requests';
 
 export const POLL_MS = 5000;
-export const PAGE_SIZE = 50;
+export const PAGE_SIZES = [10, 20, 30];
+export const DEFAULT_PAGE_SIZE = 10;
 
 const EMPTY = { items: [], count: 0, loaded: false };
-const FIRST_PAGE = { page: 1, sortBy: null, sortOrder: 'asc' };
+const FIRST_PAGE = { page: 1, pageSize: DEFAULT_PAGE_SIZE, sortBy: null, sortOrder: 'asc' };
 
 export const WatchlistContext = createContext(null);
 
@@ -31,7 +32,7 @@ export function WatchlistProvider({ children }) {
   const { user, logout } = useContext(UserContext);
 
   const [data, setData] = useState(EMPTY);            // {items, count, loaded}
-  const [query, setQuery] = useState(FIRST_PAGE);     // {page, sortBy, sortOrder}
+  const [query, setQuery] = useState(FIRST_PAGE);     // {page, pageSize, sortBy, sortOrder}
   const [loading, setLoading] = useState(false);      // a GET /watchlist/ is in flight
   const [polling, setPolling] = useState(false);      // a next fetch is scheduled
   const [paused, setPaused] = useState(false);
@@ -55,12 +56,12 @@ export function WatchlistProvider({ children }) {
     clearTimeout(timer.current);
     setPolling(false);
     const id = ++requestId.current;
-    const { page, sortBy, sortOrder } = queryRef.current;
+    const { page, pageSize, sortBy, sortOrder } = queryRef.current;
     setLoading(true);
 
     let scheduleNext = false;
     try {
-      const response = await watchlist.list({ page, pageSize: PAGE_SIZE, sortBy, sortOrder });
+      const response = await watchlist.list({ page, pageSize, sortBy, sortOrder });
       if (id !== requestId.current) return;
       setData({ items: response.results, count: response.count, loaded: true });
       scheduleNext = response.count > 0;   // empty watchlist: stop polling
@@ -103,9 +104,11 @@ export function WatchlistProvider({ children }) {
   }, [user, query, paused, fetchOnce, stop]);
 
   const setPage = useCallback((page) => setQuery((q) => ({ ...q, page })), []);
+  const setPageSize = useCallback((pageSize) => setQuery((q) => ({ ...q, pageSize, page: 1 })), []);
 
   // Clicking the sorted column flips the order; another column sorts ascending. Back to page 1.
   const sort = useCallback((column) => setQuery((q) => ({
+    ...q,
     page: 1,
     sortBy: column,
     sortOrder: q.sortBy === column && q.sortOrder === 'asc' ? 'desc' : 'asc',
@@ -117,16 +120,17 @@ export function WatchlistProvider({ children }) {
   const value = useMemo(() => ({
     ...data,
     ...query,
-    pageCount: Math.max(1, Math.ceil(data.count / PAGE_SIZE)),
+    pageCount: Math.max(1, Math.ceil(data.count / query.pageSize)),
     loading,
     polling,
     paused,
     refresh: fetchOnce,   // fetch now and restart the loop if it had stopped
     setPage,
-    sort,     // sort(column): 'name' | 'price' | 'ticker'
+    setPageSize,  // one of PAGE_SIZES; goes back to page 1
+    sort,         // sort(column): 'name' | 'price' | 'ticker'
     pause,
     resume,
-  }), [data, query, loading, polling, paused, fetchOnce, setPage, sort, pause, resume]);
+  }), [data, query, loading, polling, paused, fetchOnce, setPage, setPageSize, sort, pause, resume]);
 
   return <WatchlistContext.Provider value={value}>{children}</WatchlistContext.Provider>;
 }
