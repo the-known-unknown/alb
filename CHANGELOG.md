@@ -157,3 +157,11 @@ Feature progression for the Albert stock watchlist case study.
 - The worker updates the cache every time it saves prices to the database: on the 5-second refresh, at each ticker sync, and at the market open when it saves yesterday's closes. It also updates the cache when a stock is added, renamed or delisted, so the cache never shows old names or delisted stocks.
 - If Redis is down, the app quietly falls back to the database, so it keeps working, just a bit slower.
 - The tests use a pretend Redis kept in memory, so they never touch the real one.
+
+## 18 - Watchlists served from the cache too
+- The list of which stocks you watch now also comes from Redis, not just their prices. With both in the cache, checking your watchlist every 5 seconds doesn't touch the database at all (apart from the login check).
+- If your list isn't in the cache, it's read from the database and saved for 1 hour.
+- An empty watchlist is saved too, so people with nothing on their list don't hit the database on every check.
+- Adding or removing a stock throws away your saved list, so the next check rebuilds it and shows the change straight away. Adding a stock that's already there changes nothing, so the saved list is kept.
+- If Redis is down, the list comes from the database and adding or removing still works.
+- Changes made outside the app, like in the admin, show up within an hour, when the saved list expires.

@@ -1,4 +1,4 @@
-"""Test helpers shared across apps: an in-memory Redis for the price cache."""
+"""Test helpers shared across apps: an in-memory Redis for the price and watchlist caches."""
 import redis
 
 from db import price_cache
@@ -35,6 +35,12 @@ class FakeRedis:
         self._call('mset')
         for key, value in mapping.items():
             self._store(key, value, None)
+
+    def delete(self, *keys):
+        self._call('delete')
+        for key in keys:
+            self.data.pop(key, None)
+            self.expiry.pop(key, None)
 
     def pipeline(self, transaction=True):
         return _FakePipeline(self)

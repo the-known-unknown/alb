@@ -37,6 +37,12 @@ class FakeRedis:
         for key, value in mapping.items():
             self._store(key, value, None)
 
+    def delete(self, *keys):
+        self._call('delete')
+        for key in keys:
+            self.data.pop(key, None)
+            self.expiry.pop(key, None)
+
     def pipeline(self, transaction=True):
         fake = self
 
@@ -140,6 +146,21 @@ class RedisClientTests(TestCase):
                      lambda: client.set_many({'k': 1}, ttl=5)):
             with self.assertRaises(RedisClientError):
                 call()
+
+    def test_delete_removes_keys_in_one_round_trip(self):
+        self.client.set_many({'a': 1, 'b': 2, 'c': 3})
+        self.fake.calls.clear()
+        self.client.delete('a', 'b', 'missing')
+        self.assertEqual(self.fake.calls, ['delete'])
+        self.assertEqual(self.client.get_many(['a', 'b', 'c']), {'c': 3})
+
+    def test_delete_of_nothing_makes_no_call(self):
+        self.client.delete()
+        self.assertEqual(self.fake.calls, [])
+
+    def test_delete_failure_raises_redis_client_error(self):
+        with self.assertRaises(RedisClientError):
+            RedisClient('redis://unused', connection=FakeRedis(fail=True)).delete('k')
 
     def test_real_connection_gets_short_timeouts(self):
         client = RedisClient('redis://redis:6379/0', timeout=0.25)  # no connection is made yet

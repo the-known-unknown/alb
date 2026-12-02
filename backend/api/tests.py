@@ -7,7 +7,7 @@ from django.contrib.auth.models import User
 from rest_framework.test import APITestCase
 
 from api.views import securities
-from db import price_cache
+from db import price_cache, watchlist_cache
 from db.models import Security, WatchlistItem
 from db.tests_support import FakeRedisMixin
 
@@ -243,7 +243,7 @@ class WatchlistTests(StocksApiTestCase):
 
 
 class WatchlistCacheTests(FakeRedisMixin, StocksApiTestCase):
-    """GET /watchlist/ reads prices from the Redis price cache, falling back to Postgres."""
+    """GET /watchlist/ reads the watchlist and prices from Redis, falling back to Postgres."""
 
     def prices(self):
         return {i['security']['ticker']: i['security']['last_price'] for i in self.client.get('/watchlist/').data}
@@ -258,16 +258,19 @@ class WatchlistCacheTests(FakeRedisMixin, StocksApiTestCase):
         self.watch(self.aapl)
         self.watch(self.snap)
         self.assertEqual(self.prices(), {'AAPL': '352.16', 'SNAP': '0.46'})
-        self.assertEqual(set(self.redis.data), {'alb:security:casestudy:AAPL', 'alb:security:casestudy:SNAP'})
+        self.assertEqual(set(self.redis.data), {
+            f'alb:watchlist:{self.user.pk}', 'alb:security:casestudy:AAPL', 'alb:security:casestudy:SNAP',
+        })
 
-    def test_warm_poll_reads_prices_in_one_round_trip_and_one_watchlist_query(self):
+    def test_warm_poll_makes_no_database_queries(self):
         self.watch(self.aapl)
         self.watch(self.snap)
-        self.client.get('/watchlist/')  # warm the cache
+        self.client.get('/watchlist/')  # warm both caches
         self.redis.calls.clear()
-        with self.assertNumQueries(1):  # the watchlist rows; no price query
-            self.client.get('/watchlist/')
-        self.assertEqual(self.redis.calls, ['mget'])
+        with self.assertNumQueries(0):
+            response = self.client.get('/watchlist/')
+        self.assertEqual([i['security']['ticker'] for i in response.data], ['AAPL', 'SNAP'])
+        self.assertEqual(self.redis.calls, ['get', 'mget'])  # the watchlist, then all its prices
 
     def test_delisted_in_cache_is_hidden(self):
         self.watch(self.aapl)
@@ -279,5 +282,86 @@ class WatchlistCacheTests(FakeRedisMixin, StocksApiTestCase):
     def test_redis_down_still_serves_from_the_database(self):
         self.watch(self.aapl)
         self.redis.fail = True
-        with self.assertLogs('db.price_cache', level='WARNING'):
+        with self.assertLogs('db', level='WARNING') as logs:
             self.assertEqual(self.prices(), {'AAPL': '352.16'})
+        self.assertTrue(any('Watchlist cache read failed' in line for line in logs.output))
+
+
+class WatchlistListCacheTests(FakeRedisMixin, StocksApiTestCase):
+    """The cached list of which securities a user watches (watchlist:<user_id>)."""
+
+    def key(self, user=None):
+        return f'alb:watchlist:{(user or self.user).pk}'
+
+    def tickers(self):
+        return [i['security']['ticker'] for i in self.client.get('/watchlist/').data]
+
+    def test_miss_fills_the_cache_for_an_hour(self):
+        self.watch(self.snap)
+        self.watch(self.aapl)
+        self.assertEqual(self.tickers(), ['SNAP', 'AAPL'])
+        cached = price_cache.client().get(f'watchlist:{self.user.pk}')
+        self.assertEqual([(e['exchange'], e['ticker']) for e in cached],
+                         [('casestudy', 'SNAP'), ('casestudy', 'AAPL')])
+        self.assertEqual(self.redis.expiry[self.key()], watchlist_cache.WATCHLIST_TTL_SECONDS)
+        self.assertEqual(watchlist_cache.WATCHLIST_TTL_SECONDS, 3600)
+
+    def test_hit_is_served_without_the_database(self):
+        self.watch(self.aapl)
+        self.tickers()
+        WatchlistItem.objects.filter(user=self.user).delete()  # behind the cache's back
+        self.assertEqual(self.tickers(), ['AAPL'])  # cache wins until it's cleared or expires
+
+    def test_created_at_survives_the_cache(self):
+        item = self.watch(self.aapl)
+        cold = self.client.get('/watchlist/').data[0]['created_at']  # from the database
+        warm = self.client.get('/watchlist/').data[0]['created_at']  # from the cache
+        self.assertEqual(cold, warm)
+        self.assertTrue(cold.startswith(item.created_at.strftime('%Y-%m-%dT%H:%M:%S')))
+
+    def test_empty_watchlist_is_cached(self):
+        self.assertEqual(self.tickers(), [])
+        self.assertIn(self.key(), self.redis.data)
+        with self.assertNumQueries(0):
+            self.assertEqual(self.tickers(), [])
+
+    def test_add_clears_the_cache(self):
+        self.watch(self.aapl)
+        self.tickers()
+        self.client.post('/watchlist/', {'security_id': self.snap.pk}, format='json')
+        self.assertNotIn(self.key(), self.redis.data)
+        self.assertEqual(self.tickers(), ['AAPL', 'SNAP'])
+
+    def test_adding_one_already_there_keeps_the_cache(self):
+        self.watch(self.aapl)
+        self.tickers()
+        response = self.client.post('/watchlist/', {'security_id': self.aapl.pk}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(self.key(), self.redis.data)
+
+    def test_failed_add_keeps_the_cache(self):
+        self.tickers()
+        self.client.post('/watchlist/', {'security_id': self.gone.pk}, format='json')  # 404
+        self.assertIn(self.key(), self.redis.data)
+
+    def test_remove_clears_the_cache(self):
+        self.watch(self.aapl)
+        self.watch(self.snap)
+        self.tickers()
+        self.client.delete(f'/watchlist/{self.aapl.pk}/')
+        self.assertNotIn(self.key(), self.redis.data)
+        self.assertEqual(self.tickers(), ['SNAP'])
+
+    def test_only_the_users_own_cache_is_cleared(self):
+        self.watch(self.aapl, user=self.other)
+        price_cache.client().set(f'watchlist:{self.other.pk}', [], ttl=60)
+        self.tickers()
+        self.client.post('/watchlist/', {'security_id': self.snap.pk}, format='json')
+        self.assertIn(self.key(self.other), self.redis.data)
+
+    def test_redis_down_on_add_still_adds(self):
+        self.redis.fail = True
+        with self.assertLogs('db.watchlist_cache', level='WARNING') as logs:
+            response = self.client.post('/watchlist/', {'security_id': self.aapl.pk}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertIn('Watchlist cache clear', logs.output[0])

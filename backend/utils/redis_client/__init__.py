@@ -12,6 +12,7 @@ A small Redis client: get and set JSON values by key.
     # Many keys in one round trip: much faster than a loop of get/set.
     cache.set_many({'a': 1, 'b': 2}, ttl=600)
     cache.get_many(['a', 'b', 'missing'])   # {'a': 1, 'b': 2}  (missing keys left out)
+    cache.delete('a', 'b')                  # missing keys are ignored
 
 - Values are stored as JSON, so they come back as the same dicts/lists/strings/numbers.
   Decimals aren't JSON: store prices as strings.

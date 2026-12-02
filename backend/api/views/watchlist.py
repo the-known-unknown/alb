@@ -9,16 +9,17 @@ The logged-in user's watchlist.
                                      or delisted security.
 - DELETE /watchlist/<security_id>/   remove. 204, or 404 if it isn't on the watchlist.
 
-Prices come from the Redis price cache (`db.price_cache`), falling back to the database on a
-miss; the worker keeps both fresh. Never from the stock API. The list of which securities a
-user watches is read from the database.
+Which securities a user watches comes from the Redis watchlist cache (`db.watchlist_cache`,
+1 hour; cleared on add and remove), and their prices from the Redis price cache
+(`db.price_cache`, kept fresh by the worker). Both fall back to the database on a miss. Never
+from the stock API.
 """
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from api.serializers import WatchlistAddSerializer, WatchlistItemSerializer
-from db import price_cache
+from db import price_cache, watchlist_cache
 from db.models import Security, WatchlistItem
 
 NOT_FOUND = {'detail': 'Security not found.'}
@@ -27,22 +28,15 @@ NOT_ON_WATCHLIST = {'detail': 'Security is not on your watchlist.'}
 
 class WatchlistView(APIView):
     def get(self, request):
-        # Which securities, from the database (just ids and keys, no prices).
-        items = list(
-            WatchlistItem.objects.filter(user=request.user)
-            .select_related('security')
-            .only('id', 'created_at', 'security__id', 'security__exchange', 'security__ticker')
-            .order_by('created_at', 'id')
-        )
-        # Their prices (and active flag), from the cache in one read.
-        securities = price_cache.get_securities((i.security.exchange, i.security.ticker) for i in items)
+        # Which securities: cache first. Their prices (and active flag): cache first, one read.
+        items = watchlist_cache.get_items(request.user.pk)
+        securities = price_cache.get_securities((exchange, ticker) for exchange, ticker, _ in items)
 
         shown = []
-        for item in items:
-            security = securities.get((item.security.exchange, item.security.ticker))
+        for exchange, ticker, created_at in items:
+            security = securities.get((exchange, ticker))
             if security is not None and security.is_active:  # delisted: kept, not shown
-                item.security = security
-                shown.append(item)
+                shown.append(WatchlistItem(security=security, created_at=created_at))
         return Response(WatchlistItemSerializer(shown, many=True).data)
 
     def post(self, request):
@@ -54,6 +48,8 @@ class WatchlistView(APIView):
 
         # The unique (user, security) constraint makes this safe against concurrent adds.
         item, created = WatchlistItem.objects.get_or_create(user=request.user, security=security)
+        if created:
+            watchlist_cache.clear(request.user.pk)
         return Response(WatchlistItemSerializer(item).data,
                         status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
@@ -63,4 +59,5 @@ class WatchlistItemView(APIView):
         deleted, _ = WatchlistItem.objects.filter(user=request.user, security_id=security_id).delete()
         if not deleted:
             return Response(NOT_ON_WATCHLIST, status=status.HTTP_404_NOT_FOUND)
+        watchlist_cache.clear(request.user.pk)
         return Response(status=status.HTTP_204_NO_CONTENT)

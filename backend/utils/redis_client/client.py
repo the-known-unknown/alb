@@ -91,6 +91,15 @@ class RedisClient:
         except redis.RedisError as exc:
             raise RedisClientError(f'Redis write of {len(data)} keys failed: {exc}') from exc
 
+    def delete(self, *keys):
+        """Delete keys in one round trip. Keys that don't exist are ignored."""
+        if not keys:
+            return
+        try:
+            self._redis.delete(*(self.prefix + k for k in keys))
+        except redis.RedisError as exc:
+            raise RedisClientError(f'Redis DEL of {len(keys)} keys failed: {exc}') from exc
+
 
 def _check_ttl(ttl):
     if ttl is not None and ttl <= 0:
