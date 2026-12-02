@@ -3,7 +3,8 @@ import { LoginForm } from './LoginForm';
 import { UserContext } from './UserContext';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { User } from "./User.jsx";
-import { auth } from './api';
+import { Toasts } from './Toasts';
+import { auth } from './requests';
 
 
 function App() {
@@ -48,6 +49,7 @@ function App() {
             Your content goes here
           </section>
         )}
+        <Toasts />
       </div>
     </UserContext.Provider>
   );

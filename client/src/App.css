@@ -77,6 +77,46 @@ header {
   transition-duration: 200ms;
 }
 
+/* Error toasts, bottom right (see Toasts.jsx). */
+.toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 360px;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: #C62828;
+  color: #FFF;
+  padding: 12px 14px;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  font-size: 14px;
+  animation: toast-in 200ms ease-out;
+}
+.toast span {
+  flex: 1;
+}
+.toast button {
+  background: none;
+  border: none;
+  color: #FFF;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .app section {
   height: 100%;
   margin: 60px;

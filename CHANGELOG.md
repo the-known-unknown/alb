@@ -186,3 +186,10 @@ Feature progression for the Albert stock watchlist case study.
 - Every stock in search results and the watchlist now also has `percent_change`: how much the price has moved since yesterday's close, as a percentage. For example `-0.36` means down 0.36%.
 - It's worked out by the API from the price change and yesterday's close, so nothing extra is stored.
 - Like the price change, it's empty until the market has opened once with the worker running. It's also empty if yesterday's close was 0, since there's no sensible percentage then.
+
+## 22 - Web page: one place for API calls, and error toasts
+- All the web page's calls to the server now live in one file (`client/src/requests.js`), built on a small shared client (`apiClient.js`). No other part of the page talks to the server directly.
+- It covers logging in and out, searching stocks, and reading, adding to and removing from the watchlist.
+- If a call fails, a red message pops up in the bottom right corner and goes away after 5 seconds (or click × to close it). It shows the server's own explanation when there is one, or "Could not reach the server." if the server is down.
+- Two calls stay quiet on purpose: a wrong password (the login form already says so), and checking who's logged in when the page loads (not being logged in isn't an error).
+- The old `api.js` is gone; `requests.js` replaces it.
