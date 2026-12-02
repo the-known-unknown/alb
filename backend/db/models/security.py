@@ -69,3 +69,14 @@ class Security(models.Model):
         if self.last_price is None or self.previous_close is None:
             return None
         return self.last_price - self.previous_close
+
+    @property
+    def percent_change(self):
+        """
+        price_change as a percentage of the previous close (signed, e.g. -0.3551 for -0.36%).
+        None if the change is unknown or the previous close is 0 (no meaningful percentage).
+        """
+        change = self.price_change
+        if change is None or not self.previous_close:
+            return None
+        return change / self.previous_close * 100

@@ -173,3 +173,16 @@ Feature progression for the Albert stock watchlist case study.
 - Pages keep the order you added the stocks in. Delisted stocks aren't counted, so the total matches what you see.
 - Asking for a page past the end gives "not found".
 - This changes the shape of the response: anything reading it needs to look under `results`. Nothing in the app uses it yet, so nothing breaks.
+
+## 20 - Watchlist can be sorted
+- `GET /watchlist/` can now sort by company name, price or ticker: `?sort_by=price`. Add `&sort_order=desc` to flip it (the default is `asc`).
+- Without `sort_by`, stocks stay in the order you added them. `sort_order=desc` on its own shows the newest first.
+- Names sort without caring about capital letters. Stocks with no price go to the end when sorting by price, either way round.
+- The whole list is sorted before it's split into pages, so page 2 carries on from page 1, and the next/previous links keep the sort.
+- An unknown sort option gives an error that lists the allowed ones.
+- Sorting happens in the API, on data already read from the cache, so it costs no extra database or cache reads.
+
+## 21 - Percent change
+- Every stock in search results and the watchlist now also has `percent_change`: how much the price has moved since yesterday's close, as a percentage. For example `-0.36` means down 0.36%.
+- It's worked out by the API from the price change and yesterday's close, so nothing extra is stored.
+- Like the price change, it's empty until the market has opened once with the worker running. It's also empty if yesterday's close was 0, since there's no sensible percentage then.

@@ -149,11 +149,29 @@ class SecuritySearchTests(StocksApiTestCase):
             'id': self.aapl.pk, 'ticker': 'AAPL', 'name': 'Apple Inc', 'exchange': 'casestudy',
             'currency': 'USD', 'symbol': '$', 'last_price': '352.16', 'previous_close': '353.42',
             'price_change': '-1.26',  # since previous close: -1.2550, rounded half-up
+            'percent_change': '-0.36',  # -1.2550 / 353.4150 = -0.3551%
             'on_watchlist': True,
         })
         # No previous close yet (before the first open): change unknown.
-        self.assertEqual((snap['last_price'], snap['previous_close'], snap['price_change'], snap['on_watchlist']),
-                         ('0.46', None, None, False))
+        self.assertEqual((snap['last_price'], snap['previous_close'], snap['price_change'],
+                          snap['percent_change'], snap['on_watchlist']),
+                         ('0.46', None, None, None, False))
+
+    def test_percent_change_up_and_zero(self):
+        Security.objects.filter(pk=self.aapl.pk).update(previous_close=Decimal('320.1455'))  # +10%
+        self.assertEqual(self.search('aapl').data[0]['percent_change'], '10.00')
+        Security.objects.filter(pk=self.aapl.pk).update(previous_close=Decimal('352.16'))
+        self.assertEqual(self.search('aapl').data[0]['percent_change'], '0.00')
+
+    def test_percent_change_is_null_when_previous_close_is_zero(self):
+        Security.objects.filter(pk=self.aapl.pk).update(previous_close=Decimal('0'))
+        result = self.search('aapl').data[0]
+        self.assertEqual((result['price_change'], result['percent_change']), ('352.16', None))
+
+    def test_watchlist_includes_percent_change(self):
+        self.watch(self.aapl)
+        security = self.client.get('/watchlist/').data['results'][0]['security']
+        self.assertEqual(security['percent_change'], '-0.36')
 
     def test_unchanged_since_close_is_zero(self):
         Security.objects.filter(pk=self.aapl.pk).update(previous_close=Decimal('352.16'))
@@ -289,6 +307,55 @@ class WatchlistPaginationTests(FakeRedisMixin, StocksApiTestCase):
     def test_empty_watchlist(self):
         WatchlistItem.objects.filter(user=self.user).delete()
         self.assertEqual(self.page(), {'count': 0, 'next': None, 'previous': None, 'results': []})
+
+
+class WatchlistSortTests(FakeRedisMixin, StocksApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.zm = Security.objects.create(ticker='ZM', name='zoom video', last_price=Decimal('70.0000'))
+        self.ba = Security.objects.create(ticker='BA', name='Boeing', last_price=Decimal('171.0000'))
+        # Added in this order: MSFT (no price), AAPL 352.16, SNAP 0.4619, ZM 70, BA 171
+        for security in (self.msft, self.aapl, self.snap, self.zm, self.ba):
+            self.watch(security)
+
+    def tickers(self, query=''):
+        response = self.client.get(f'/watchlist/{query}')
+        self.assertEqual(response.status_code, 200)
+        return [i['security']['ticker'] for i in response.data['results']]
+
+    def test_default_is_the_order_added(self):
+        self.assertEqual(self.tickers(), ['MSFT', 'AAPL', 'SNAP', 'ZM', 'BA'])
+        self.assertEqual(self.tickers('?sort_order=desc'), ['BA', 'ZM', 'SNAP', 'AAPL', 'MSFT'])
+
+    def test_by_ticker(self):
+        self.assertEqual(self.tickers('?sort_by=ticker'), ['AAPL', 'BA', 'MSFT', 'SNAP', 'ZM'])
+        self.assertEqual(self.tickers('?sort_by=ticker&sort_order=desc'), ['ZM', 'SNAP', 'MSFT', 'BA', 'AAPL'])
+
+    def test_by_name_ignores_case(self):
+        # Apple Inc, Boeing, Microsoft, Snap Inc, zoom video
+        self.assertEqual(self.tickers('?sort_by=name'), ['AAPL', 'BA', 'MSFT', 'SNAP', 'ZM'])
+        self.assertEqual(self.tickers('?sort_by=name&sort_order=desc'), ['ZM', 'SNAP', 'MSFT', 'BA', 'AAPL'])
+
+    def test_by_price_with_no_price_last_either_way(self):
+        self.assertEqual(self.tickers('?sort_by=price'), ['SNAP', 'ZM', 'BA', 'AAPL', 'MSFT'])
+        self.assertEqual(self.tickers('?sort_by=price&sort_order=desc'), ['AAPL', 'BA', 'ZM', 'SNAP', 'MSFT'])
+
+    def test_sorts_the_whole_list_before_paging(self):
+        self.assertEqual(self.tickers('?sort_by=ticker&page_size=2&page=2'), ['MSFT', 'SNAP'])
+        self.assertEqual(self.tickers('?sort_by=price&sort_order=desc&page_size=2'), ['AAPL', 'BA'])
+
+    def test_next_link_keeps_the_sort(self):
+        data = self.client.get('/watchlist/?sort_by=price&sort_order=desc&page_size=2').data
+        self.assertIn('sort_by=price', data['next'])
+        self.assertIn('sort_order=desc', data['next'])
+
+    def test_invalid_values_are_400(self):
+        response = self.client.get('/watchlist/?sort_by=volume&sort_order=up')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data, {
+            'sort_by': ['Must be one of: name, ticker, price.'],
+            'sort_order': ['Must be one of: asc, desc.'],
+        })
 
 
 class WatchlistCacheTests(FakeRedisMixin, StocksApiTestCase):

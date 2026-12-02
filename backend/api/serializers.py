@@ -45,6 +45,8 @@ class SecuritySerializer(serializers.ModelSerializer):
 
     `price_change` is the change since the previous day's close (last_price - previous_close),
     computed from the stored 4-decimal prices, then rounded. Null if either price is null.
+    `percent_change` is that change as a percentage of the previous close ("-0.36" means
+    -0.36%), same 2-decimal format. Null when price_change is null or the previous close is 0.
 
     Pass `watched_ids` (a set of security ids) in the context to include `on_watchlist`.
     """
@@ -52,13 +54,14 @@ class SecuritySerializer(serializers.ModelSerializer):
     last_price = MoneyField()
     previous_close = MoneyField()
     price_change = MoneyField()
+    percent_change = MoneyField()  # same 2-decimal string format; a percentage, not money
     currency = serializers.SerializerMethodField()
     symbol = serializers.SerializerMethodField()
 
     class Meta:
         model = Security
         fields = ('id', 'ticker', 'name', 'exchange', 'currency', 'symbol',
-                  'last_price', 'previous_close', 'price_change')
+                  'last_price', 'previous_close', 'price_change', 'percent_change')
         read_only_fields = fields
 
     def get_currency(self, security):
