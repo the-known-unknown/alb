@@ -1,4 +1,34 @@
 ## Albert product engineering case study
+
+### Getting started
+Everything runs in Docker via `Makefile` commands. The Django service serves both the API and the compiled React client on http://localhost:8000.
+
+**Albert API key:** set `ALB_API_KEY` in `backend/casestudy/settings.py` to the key from the case study email. The background worker sends it with every call to the Albert stock API. If the app is already running, restart the worker after changing it: `docker compose restart casestudy-exch-worker`.
+
+#### First-time setup
+Run these once, in order, in a single terminal.
+- `make build` - this will build the Docker images for the Django service (`web`) and the React client build (`app`).
+- `make migrate` - this will create the database tables required by Django.
+- `make createsuperuser` - this will create a superuser for the Django admin page with username=root and password=root.
+- `make createusers` - this will create user1 and user2 with random passwords, printed once in the terminal. Save them; only the hashes are stored. Only run this once; re-running fails because the users already exist. You can also add users in the Django admin, which shows a random password once after saving.
+
+#### Running the app
+- `make up` - this will build the React client into `backend/dist`, then start the Django service, Postgres, and Redis. Stop with `Ctrl+C` or `make down`.
+
+Run these commands in a separate terminal.
+- `make open-app` - this will open the React app (http://localhost:8000) in your browser.
+- `make open-admin` - this will open the Django admin page (http://localhost:8000/admin) in your browser.
+
+#### Other useful commands
+- `make build-client` - rebuild the React client after changing client code, without restarting the stack. Refresh the browser to see changes.
+- `make test` - run all backend tests in a throwaway test database (no billed API calls). Run a subset with `make test t=api` (or `t=db`, `t=utils`).
+- `make migrate` - re-run after changing models in `backend/db/models/`.
+- `make build` - re-run after changing `backend/requirements.txt` or `client/package.json`.
+- `make sh` / `make psql` - open a shell in the Django container, or a Postgres shell.
+- `docker compose down -v` - stop everything and wipe the database (then re-run the first-time setup).
+
+---
+
 Welcome to the Albert product engineering case study. At Albert, we value focused work and shipping product. 
 Instead of spending hours interviewing and talking about building things, we would like to give you the opportunity to show us what you can actually build. 
 Please approach this case study as if you were working on a real project at Albert with production quality design decisions, architecture, documentation, and code. 
@@ -74,31 +104,6 @@ curl 'http://localhost:8000/login/' -H 'Content-Type: application/json' --data '
     "last_name":"One"
 }
 ```
-
-### Getting started
-Everything runs in Docker via `Makefile` commands. The Django service serves both the API and the compiled React client on http://localhost:8000.
-
-#### First-time setup
-Run these once, in order, in a single terminal.
-- `make build` - this will build the Docker images for the Django service (`web`) and the React client build (`app`).
-- `make migrate` - this will create the database tables required by Django.
-- `make createsuperuser` - this will create a superuser for the Django admin page with username=root and password=root.
-- `make createusers` - this will create user1 and user2 with random passwords, printed once in the terminal. Save them; only the hashes are stored. Only run this once; re-running fails because the users already exist. You can also add users in the Django admin, which shows a random password once after saving.
-
-#### Running the app
-- `make up` - this will build the React client into `backend/dist`, then start the Django service, Postgres, and Redis. Stop with `Ctrl+C` or `make down`.
-
-Run these commands in a separate terminal.
-- `make open-app` - this will open the React app (http://localhost:8000) in your browser.
-- `make open-admin` - this will open the Django admin page (http://localhost:8000/admin) in your browser.
-
-#### Other useful commands
-- `make build-client` - rebuild the React client after changing client code, without restarting the stack. Refresh the browser to see changes.
-- `make test` - run all backend tests in a throwaway test database (no billed API calls). Run a subset with `make test t=api` (or `t=db`, `t=utils`).
-- `make migrate` - re-run after changing models in `backend/db/models/`.
-- `make build` - re-run after changing `backend/requirements.txt` or `client/package.json`.
-- `make sh` / `make psql` - open a shell in the Django container, or a Postgres shell.
-- `docker compose down -v` - stop everything and wipe the database (then re-run the first-time setup).
 
 ### Deliverables
 - All services must install and run inside Docker.
