@@ -6,6 +6,7 @@ import { User } from "./User.jsx";
 import { Toasts } from './Toasts';
 import { WatchlistProvider } from './WatchlistContext';
 import { WatchlistDebug } from './WatchlistDebug';
+import { LinearLoader } from './LinearLoader';
 import { auth } from './requests';
 
 
@@ -52,6 +53,7 @@ function App() {
             <WatchlistDebug />
           </section>
         )}
+        <LinearLoader />
         <Toasts />
       </div>
       </WatchlistProvider>

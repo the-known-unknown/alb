@@ -202,3 +202,8 @@ Feature progression for the Albert stock watchlist case study.
 - Changing the page or the sort fetches straight away. Late answers from older requests are ignored, so they can't overwrite newer ones.
 - It can be paused, which the stock search panel will use so the list doesn't change underneath it.
 - For now the page shows a plain temporary view of this, for testing. The real table comes in a later step.
+
+## 24 - Loading bar
+- While the page is fetching your watchlist, a thin blue bar (6 pixels tall, the full width of the window) slides along the bottom edge, like Google's loading bars. It goes away as soon as the answer arrives.
+- It only shows while a request is actually happening: not between refreshes, not while paused, and not once an empty watchlist has stopped refreshing.
+- People who've asked their computer for less motion get a single, slower bar.

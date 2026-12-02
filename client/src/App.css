@@ -117,6 +117,46 @@ header {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Indeterminate loader on the bottom edge (LinearLoader.jsx), Material Design style. */
+.linear-loader {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  overflow: hidden;
+  background: #C6D6FC;
+  z-index: 900;
+}
+.linear-loader .bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: #2F67F6;
+  will-change: left, right;
+}
+.linear-loader .bar-1 {
+  animation: loader-bar-1 2.1s cubic-bezier(0.65, 0.815, 0.735, 0.395) infinite;
+}
+.linear-loader .bar-2 {
+  animation: loader-bar-2 2.1s cubic-bezier(0.165, 0.84, 0.44, 1) 1.15s infinite;
+}
+@keyframes loader-bar-1 {
+  0% { left: -35%; right: 100%; }
+  60% { left: 100%; right: -90%; }
+  100% { left: 100%; right: -90%; }
+}
+@keyframes loader-bar-2 {
+  0% { left: -200%; right: 100%; }
+  60% { left: 107%; right: -8%; }
+  100% { left: 107%; right: -8%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .linear-loader .bar-1 { animation-duration: 6s; }
+  .linear-loader .bar-2 { display: none; }
+}
+
 /* TEMPORARY: step 2 debug panel (WatchlistDebug.jsx). */
 .watchlist-debug {
   font-size: 14px;
