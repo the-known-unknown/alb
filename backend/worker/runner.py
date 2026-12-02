@@ -1,7 +1,8 @@
 """
 The worker for one exchange:
-- at startup and at the exchange's close (local time): sync tickers
-- at the exchange's open: record yesterday's closes, then sync tickers (`open_market`)
+- at startup and at the exchange's open: record the closes, then sync tickers (`open_market`).
+  Startup does it too so a worker that wasn't running at the open still has a previous close
+- at the exchange's close (local time): sync tickers
 - every `tick_seconds`: refresh prices. In refresh mode "trading_hours", outside the exchange's
   hours this only logs that it's halted (no API calls). In mode "all" it always runs.
 
@@ -45,11 +46,11 @@ def run(exchange, tick_seconds=5, refresh_mode=REFRESH_ALL, stop=None):
     stop = stop or threading.Event()
     scheduler = build_scheduler(exchange, tick_seconds, refresh_mode)
     logger.info('[%s] worker started: refresh mode %r, refresh prices every %ss; '
-                'sync tickers at startup, %s (after recording closes) and %s (%s)',
+                'record closes and sync tickers at startup and %s; sync tickers at %s (%s)',
                 exchange.code, refresh_mode, tick_seconds, exchange.opens.strftime('%H:%M'),
                 exchange.closes.strftime('%H:%M'), exchange.timezone)
 
-    run_job(tasks.sync_tickers, exchange)
+    run_job(tasks.open_market, exchange)
     while not stop.is_set():
         scheduler.run_pending()
         stop.wait(min(1, scheduler.idle_seconds or 1))

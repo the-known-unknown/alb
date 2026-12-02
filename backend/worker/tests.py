@@ -91,7 +91,7 @@ class RefreshModeTests(TestCase):
 
 
 class RunTests(TestCase):
-    def test_syncs_at_startup_then_runs_scheduled_jobs_until_stopped(self):
+    def test_records_closes_and_syncs_at_startup_then_runs_scheduled_jobs_until_stopped(self):
         calls = []
         stop = mock.Mock()
         stop.is_set.side_effect = [False, False, True]  # two loop passes, then stop
@@ -99,10 +99,11 @@ class RunTests(TestCase):
         scheduler.run_pending.side_effect = lambda: calls.append('run_pending')
 
         with mock.patch.object(runner, 'build_scheduler', return_value=scheduler), \
+                mock.patch.object(runner.tasks, 'open_market', lambda ex: calls.append('open_market')), \
                 mock.patch.object(runner.tasks, 'sync_tickers', lambda ex: calls.append('sync')):
             runner.run(EXCHANGE, stop=stop)
 
-        self.assertEqual(calls, ['sync', 'run_pending', 'run_pending'])
+        self.assertEqual(calls, ['open_market', 'run_pending', 'run_pending'])
         self.assertEqual(stop.wait.call_args_list, [mock.call(0.5)] * 2)
 
     def test_failed_job_is_logged_not_raised(self):

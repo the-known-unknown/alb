@@ -1,11 +1,14 @@
 """
-Market open: keep yesterday's close, then sync tickers (and their prices) for the new day.
+Market open (and worker startup): keep the last price as previous_close, then sync tickers
+(and their prices).
 
 Order matters: `record_closes` must run before any new price is saved, while last_price still
-holds the previous day's close. Same billed calls as `sync_tickers`; recording closes makes none.
+holds the last price seen before this run. Same billed calls as `sync_tickers`; recording
+closes makes none.
 
-If the worker isn't running at the open, the `schedule` library skips that day's run, so
-previous_close stays one day older until the next open. Weekends aren't modeled.
+Runs at the exchange's open, and also when the worker starts, so a worker that was down at the
+open still has a previous close. The cost: a restart during the day restarts the day's change
+from the price at the restart (it shows 0.00 and moves from there). Weekends aren't modeled.
 """
 from worker.prices import record_closes
 from worker.tasks.sync_tickers import sync_tickers
