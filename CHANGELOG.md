@@ -233,3 +233,10 @@ Feature progression for the Albert stock watchlist case study.
 - To remove a stock, click the bin icon at the end of its row in the table. A small "Delete? ✔ ✘" box slides over the row, with a shadow fading in from the right so it stands out.
 - ✔ removes the stock and reloads the table. ✘ or Esc closes the box and leaves the row as it was. The table doesn't refresh while the box is open, so rows don't move under your mouse.
 - Removing only happens from the table; the search panel just adds.
+
+---
+
+# Docs
+
+## 27 - Design doc
+- `DESIGN_DOC.md` explains how the app is built, in plain language: a diagram of the pieces, what the worker does and when, every API endpoint, the web page, and how caching keeps the Albert bill low.
