@@ -190,10 +190,12 @@ class WatchlistTests(StocksApiTestCase):
         response = self.client.get('/watchlist/')
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual([i['security']['ticker'] for i in response.data], ['SNAP', 'AAPL'])
-        self.assertEqual(response.data[1]['security']['last_price'], '352.16')
-        self.assertNotIn('on_watchlist', response.data[1]['security'])
-        self.assertIn('created_at', response.data[1])
+        self.assertEqual(response.data['count'], 2)  # the delisted one isn't counted
+        results = response.data['results']
+        self.assertEqual([i['security']['ticker'] for i in results], ['SNAP', 'AAPL'])
+        self.assertEqual(results[1]['security']['last_price'], '352.16')
+        self.assertNotIn('on_watchlist', results[1]['security'])
+        self.assertIn('created_at', results[1])
         self.assertTrue(WatchlistItem.objects.filter(user=self.user, security=self.gone).exists())
 
     def test_add(self):
@@ -242,11 +244,59 @@ class WatchlistTests(StocksApiTestCase):
         self.assertEqual(self.client.delete(f'/watchlist/{self.aapl.pk}/').status_code, 401)
 
 
+class WatchlistPaginationTests(FakeRedisMixin, StocksApiTestCase):
+    def setUp(self):
+        super().setUp()
+        self.many = Security.objects.bulk_create(
+            Security(ticker=f'T{i:03}', name=f'Test {i}', last_price=Decimal('1')) for i in range(120))
+        for security in self.many:
+            self.watch(security)  # added in order T000, T001, ...
+
+    def page(self, query=''):
+        response = self.client.get(f'/watchlist/{query}')
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def tickers(self, data):
+        return [i['security']['ticker'] for i in data['results']]
+
+    def test_default_page_size_is_50(self):
+        data = self.page()
+        self.assertEqual(data['count'], 120)
+        self.assertEqual(self.tickers(data), [f'T{i:03}' for i in range(50)])
+        self.assertIsNone(data['previous'])
+        self.assertTrue(data['next'].endswith('/watchlist/?page=2'))
+
+    def test_pages_follow_the_order_added(self):
+        self.assertEqual(self.tickers(self.page('?page=2'))[0], 'T050')
+        last = self.page('?page=3')
+        self.assertEqual(self.tickers(last), [f'T{i:03}' for i in range(100, 120)])
+        self.assertIsNone(last['next'])
+
+    def test_page_size_can_be_chosen_up_to_100(self):
+        self.assertEqual(len(self.page('?page_size=10')['results']), 10)
+        self.assertEqual(len(self.page('?page_size=500')['results']), 100)
+
+    def test_page_out_of_range_is_404(self):
+        self.assertEqual(self.client.get('/watchlist/?page=4').status_code, 404)
+
+    def test_delisted_items_are_not_counted(self):
+        Security.objects.filter(pk__in=[s.pk for s in self.many[:30]]).update(is_active=False)
+        data = self.page()
+        self.assertEqual(data['count'], 90)
+        self.assertEqual(self.tickers(data)[0], 'T030')
+
+    def test_empty_watchlist(self):
+        WatchlistItem.objects.filter(user=self.user).delete()
+        self.assertEqual(self.page(), {'count': 0, 'next': None, 'previous': None, 'results': []})
+
+
 class WatchlistCacheTests(FakeRedisMixin, StocksApiTestCase):
     """GET /watchlist/ reads the watchlist and prices from Redis, falling back to Postgres."""
 
     def prices(self):
-        return {i['security']['ticker']: i['security']['last_price'] for i in self.client.get('/watchlist/').data}
+        return {i['security']['ticker']: i['security']['last_price']
+                for i in self.client.get('/watchlist/').data['results']}
 
     def test_hit_serves_the_cached_price(self):
         self.watch(self.aapl)
@@ -269,7 +319,7 @@ class WatchlistCacheTests(FakeRedisMixin, StocksApiTestCase):
         self.redis.calls.clear()
         with self.assertNumQueries(0):
             response = self.client.get('/watchlist/')
-        self.assertEqual([i['security']['ticker'] for i in response.data], ['AAPL', 'SNAP'])
+        self.assertEqual([i['security']['ticker'] for i in response.data['results']], ['AAPL', 'SNAP'])
         self.assertEqual(self.redis.calls, ['get', 'mget'])  # the watchlist, then all its prices
 
     def test_delisted_in_cache_is_hidden(self):
@@ -294,7 +344,7 @@ class WatchlistListCacheTests(FakeRedisMixin, StocksApiTestCase):
         return f'alb:watchlist:{(user or self.user).pk}'
 
     def tickers(self):
-        return [i['security']['ticker'] for i in self.client.get('/watchlist/').data]
+        return [i['security']['ticker'] for i in self.client.get('/watchlist/').data['results']]
 
     def test_miss_fills_the_cache_for_an_hour(self):
         self.watch(self.snap)
@@ -314,8 +364,8 @@ class WatchlistListCacheTests(FakeRedisMixin, StocksApiTestCase):
 
     def test_created_at_survives_the_cache(self):
         item = self.watch(self.aapl)
-        cold = self.client.get('/watchlist/').data[0]['created_at']  # from the database
-        warm = self.client.get('/watchlist/').data[0]['created_at']  # from the cache
+        cold = self.client.get('/watchlist/').data['results'][0]['created_at']  # from the database
+        warm = self.client.get('/watchlist/').data['results'][0]['created_at']  # from the cache
         self.assertEqual(cold, warm)
         self.assertTrue(cold.startswith(item.created_at.strftime('%Y-%m-%dT%H:%M:%S')))
 

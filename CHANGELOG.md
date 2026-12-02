@@ -165,3 +165,11 @@ Feature progression for the Albert stock watchlist case study.
 - Adding or removing a stock throws away your saved list, so the next check rebuilds it and shows the change straight away. Adding a stock that's already there changes nothing, so the saved list is kept.
 - If Redis is down, the list comes from the database and adding or removing still works.
 - Changes made outside the app, like in the admin, show up within an hour, when the saved list expires.
+
+## 19 - Watchlist comes in pages
+- `GET /watchlist/` now returns the watchlist in pages of 50 stocks, instead of the whole list at once.
+- Ask for another page with `?page=2`, or a different page size with `?page_size=20`. A page can hold at most 100.
+- Each response says how many stocks there are in total (`count`), and gives links to the next and previous pages. The stocks themselves are under `results`.
+- Pages keep the order you added the stocks in. Delisted stocks aren't counted, so the total matches what you see.
+- Asking for a page past the end gives "not found".
+- This changes the shape of the response: anything reading it needs to look under `results`. Nothing in the app uses it yet, so nothing breaks.
