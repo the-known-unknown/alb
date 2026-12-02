@@ -4,6 +4,8 @@ import { UserContext } from './UserContext';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { User } from "./User.jsx";
 import { Toasts } from './Toasts';
+import { WatchlistProvider } from './WatchlistContext';
+import { WatchlistDebug } from './WatchlistDebug';
 import { auth } from './requests';
 
 
@@ -38,6 +40,7 @@ function App() {
 
   return (
     <UserContext.Provider value={value}>
+      <WatchlistProvider>
       <div className="app">
         <LoginForm />
         <header>
@@ -46,11 +49,12 @@ function App() {
         </header>
         {user && (
           <section>
-            Your content goes here
+            <WatchlistDebug />
           </section>
         )}
         <Toasts />
       </div>
+      </WatchlistProvider>
     </UserContext.Provider>
   );
 }

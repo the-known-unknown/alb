@@ -117,6 +117,19 @@ header {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* TEMPORARY: step 2 debug panel (WatchlistDebug.jsx). */
+.watchlist-debug {
+  font-size: 14px;
+}
+.watchlist-debug .buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.watchlist-debug td {
+  padding: 2px 12px 2px 0;
+}
+
 .app section {
   height: 100%;
   margin: 60px;

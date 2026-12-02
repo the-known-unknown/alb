@@ -193,3 +193,12 @@ Feature progression for the Albert stock watchlist case study.
 - If a call fails, a red message pops up in the bottom right corner and goes away after 5 seconds (or click × to close it). It shows the server's own explanation when there is one, or "Could not reach the server." if the server is down.
 - Two calls stay quiet on purpose: a wrong password (the login form already says so), and checking who's logged in when the page loads (not being logged in isn't an error).
 - The old `api.js` is gone; `requests.js` replaces it.
+
+## 23 - Web page keeps the watchlist up to date
+- Once you log in, the page asks the server for your watchlist and keeps it in one shared place, so any part of the page can show it.
+- If you have stocks, it asks again 5 seconds after each answer, so prices stay fresh. It waits for each answer before asking again, so requests never pile up.
+- If your watchlist is empty, it stops asking, since there's nothing to refresh. It starts again when something tells it to, like after you add a stock.
+- If a request fails, the error pops up, the last list stays on screen, and it tries again 5 seconds later. If your login has expired, you're logged out.
+- Changing the page or the sort fetches straight away. Late answers from older requests are ignored, so they can't overwrite newer ones.
+- It can be paused, which the stock search panel will use so the list doesn't change underneath it.
+- For now the page shows a plain temporary view of this, for testing. The real table comes in a later step.
