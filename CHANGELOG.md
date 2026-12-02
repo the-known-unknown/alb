@@ -1,6 +1,11 @@
 # Changelog
 
+
 Feature progression for the Albert stock watchlist case study.
+
+---
+
+# Backend Work
 
 ## 1 - Repo structure reorganized
 - The backend used to be one big folder. Now it's split into smaller folders, each with one job:
@@ -187,6 +192,11 @@ Feature progression for the Albert stock watchlist case study.
 - It's worked out by the API from the price change and yesterday's close, so nothing extra is stored.
 - Like the price change, it's empty until the market has opened once with the worker running. It's also empty if yesterday's close was 0, since there's no sensible percentage then.
 
+
+---
+
+# Front end work
+
 ## 22 - Web page: one place for API calls, and error toasts
 - All the web page's calls to the server now live in one file (`client/src/requests.js`), built on a small shared client (`apiClient.js`). No other part of the page talks to the server directly.
 - It covers logging in and out, searching stocks, and reading, adding to and removing from the watchlist.
@@ -214,3 +224,12 @@ Feature progression for the Albert stock watchlist case study.
 - The table shows 10 stocks per page. A dropdown at the bottom left switches to 20 or 30. Arrows at the bottom right move between pages, and are greyed out on the first and last page.
 - If your watchlist is empty, you see "Your watchlist is empty" and a button to add a stock instead. The "Add a Stock" button (also above the table) doesn't do anything yet; that comes next.
 - The header and buttons use the blue from the mockups. The temporary testing view is gone.
+
+## 26 - Adding and removing stocks
+- "Add a Stock" (or ⌘+K, Ctrl+K on Windows) now opens a search panel that slides in from the right, with the rest of the page faded behind it.
+- Type at least 2 letters of a ticker or company name and matching stocks appear, with the matching letters in bold. Click "+ Add" to add one; you can add as many as you like before closing.
+- Stocks already on your watchlist show a green tick instead of the button.
+- Close the panel with the ✕, the Esc key, or by clicking the faded page. The table refreshes as soon as it closes. While the panel is open the table stays still, so it doesn't change underneath it.
+- To remove a stock, click the bin icon at the end of its row in the table. A small "Delete? ✔ ✘" box slides over the row, with a shadow fading in from the right so it stands out.
+- ✔ removes the stock and reloads the table. ✘ or Esc closes the box and leaves the row as it was. The table doesn't refresh while the box is open, so rows don't move under your mouse.
+- Removing only happens from the table; the search panel just adds.

@@ -249,6 +249,95 @@ header {
   width: 110px;
   text-align: right;
 }
+.col-actions {
+  width: 60px;
+  text-align: right;
+}
+
+/* Row delete (Watchlist.jsx): icon, then a confirm layer sliding in over the row. */
+.watchlist-row {
+  position: relative;   /* anchors the dim gradient and the layer to the whole row */
+}
+.row-delete {
+  display: inline-flex;
+  background: none;
+  border: none;
+  padding: 4px;
+  color: #999;
+  cursor: pointer;
+}
+.row-delete:hover {
+  color: #C62828;
+}
+.row-delete:disabled {
+  visibility: hidden;
+}
+.row-dim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.12) 35%, rgba(0, 0, 0, 0) 75%);
+  animation: row-dim-in 200ms ease-out both;
+}
+.row-dim.closing {
+  animation: row-dim-out 200ms ease-in both;
+}
+.delete-layer {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 14px;
+  background: #FFF;
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  font-size: 14px;
+  font-weight: bold;
+  white-space: nowrap;
+  animation: delete-layer-in 200ms ease-out both;
+}
+.delete-layer.closing {
+  animation: delete-layer-out 200ms ease-in both;
+}
+.delete-layer button {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.delete-layer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.confirm-yes {
+  background: #FCE4E4;
+  color: #C62828;
+}
+.confirm-yes:hover:not(:disabled) {
+  background: #F8C9C9;
+}
+.confirm-no {
+  background: #EEE;
+  color: #555;
+}
+.confirm-no:hover:not(:disabled) {
+  background: #DDD;
+}
+@keyframes row-dim-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes row-dim-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes delete-layer-in {
+  from { opacity: 0; transform: translate(40px, -50%); }
+  to { opacity: 1; transform: translate(0, -50%); }
+}
+@keyframes delete-layer-out {
+  from { opacity: 1; transform: translate(0, -50%); }
+  to { opacity: 0; transform: translate(40px, -50%); }
+}
 
 .sort {
   background: none;
@@ -323,6 +412,148 @@ header {
 .paginator button:disabled {
   color: #CCC;
   cursor: default;
+}
+
+/* Add-a-Stock flyout (StockSearch.jsx): slides in from the right over a dimming mask. */
+.flyout-root {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  /* Hidden (so nothing inside can be clicked or tabbed to) once the slide-out finishes. */
+  visibility: hidden;
+  transition: visibility 0s linear 250ms;
+}
+.flyout-root.open {
+  visibility: visible;
+  transition: visibility 0s;
+}
+.flyout-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 255, 255, 0.7);
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.flyout-root.open .flyout-mask {
+  opacity: 1;
+}
+.flyout {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(560px, 100vw);
+  background: #FFF;
+  box-shadow: -6px 0 18px rgba(0, 0, 0, 0.25);
+  padding: 50px 40px 40px;
+  overflow-y: auto;
+  color: #333;
+  transform: translateX(105%);
+  transition: transform 250ms ease;
+}
+.flyout-root.open .flyout {
+  transform: translateX(0);
+}
+.flyout-close {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  background: none;
+  border: none;
+  font-size: 30px;
+  line-height: 1;
+  color: #666;
+  cursor: pointer;
+}
+.flyout-close:hover {
+  color: #000;
+}
+.flyout h2 {
+  margin: 0;
+  font-size: 30px;
+}
+.flyout-description {
+  margin: 8px 0 22px;
+  color: #666;
+  font-size: 15px;
+}
+.search-input {
+  position: relative;
+}
+.search-input input {
+  width: 100%;
+  padding: 14px 48px 14px 12px;
+  font: inherit;
+  font-size: 18px;
+  border: 1px solid #555;
+  border-radius: 2px;
+}
+.search-input input:focus {
+  outline: 2px solid #2F67F6;
+  outline-offset: -1px;
+}
+.search-icon {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #111;
+  pointer-events: none;
+}
+.search-hint {
+  margin-top: 30px;
+  color: #888;
+}
+.search-results {
+  list-style: none;
+  margin: 40px 0 0;
+  padding: 0;
+}
+.search-results li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border: 1px solid #E6E6E6;
+  border-top: none;
+}
+.search-results li:first-child {
+  border-top: 1px solid #E6E6E6;
+}
+.result-name {
+  font-size: 17px;
+}
+.result-ticker {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.result-add {
+  background: #FFF;
+  border: 1px solid #555;
+  border-radius: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.result-add:hover {
+  background: #F0F4FF;
+}
+.result-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #B8F5C4;
+  color: #3E8A4D;
+  font-weight: bold;
 }
 
 .sr-only {
